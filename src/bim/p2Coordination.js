@@ -42,7 +42,7 @@ export async function federarModelos(modelos,config={},services={}){
      opcoes:{mode:mode.modo,tolerance:mode.tolerancia,clearance:mode.afastamento}
    });
    if(!result.status.startsWith('concluida_'))throw new Error('Motor não comprovou análise da federação.');
-   const pair={modelos:[a.id,b.id],formato:result.formato,proveniencia:engine,total:result.conflitos.length};pairs.push(pair);
+   const pair={modelos:[a.id,b.id],formato:result.formato,proveniencia:engine,total:result.conflitos.length,naoConferidos:(result.naoConferidos||[]).length};pairs.push(pair);
    for(const raw of result.conflitos){
      const key1=String(raw.aGlobalId||raw.a_global_id||raw.indice||'');
      const key2=String(raw.bGlobalId||raw.b_global_id||raw.indice||'');
