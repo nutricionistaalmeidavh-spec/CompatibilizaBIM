@@ -15,16 +15,58 @@ function filesIn(root,at=root,list=[]){
    if(stat.isDirectory())filesIn(root,f,list);
    else if(stat.isFile()){
      if(stat.size>MAX_FILE)throw Error('Arquivo acima de 512 MiB: '+name+'. Backup não criado.');
-     list.push({path:checked(path.relative(root,f).split(path.sep).join('/')),bytes:fs.readFileSync(f)});
+     list.push({path:checked(path.relative(root,f).split(path.sep).join('/')),file:f,size:stat.size,mtime:stat.mtimeMs});
    }else throw Error('Tipo de arquivo não suportado: '+name);
  }
  return list;
+}
+// Same V1 archive contract, bounded chunks instead of a project-sized JSON string.
+async function saveStreamingArchive(documentsDir,output){
+ const {pipeline}=require('node:stream/promises');
+ const root=rootOf(documentsDir),out=path.resolve(output);
+ if(out===root||out.startsWith(root+path.sep))throw Error('Selecione destino fora da pasta Engenharia360.');
+ const files=filesIn(root);
+ if(!files.some(f=>f.path==='engenharia360.sqlite'))throw Error('Banco SQLite local não encontrado.');
+ if(files.length>200000||files.reduce((n,f)=>n+f.size,0)>MAX_ARCHIVE)throw Error('Projeto acima do limite de backup.');
+ const tmp=out+'.pending-'+crypto.randomUUID();
+ async function* encode(){
+   yield '{"magic":"'+MAGIC+'","createdAt":"'+new Date().toISOString()+'","files":[';
+   for(const [index,item] of files.entries()){
+     yield (index?',':'')+'{"path":'+JSON.stringify(item.path)+',"size":'+item.size+',"data":"';
+     const hash=crypto.createHash('sha256');
+     let size=0,carry=Buffer.alloc(0);
+     for await(const chunk of fs.createReadStream(item.file,{highWaterMark:192*1024})){
+       size+=chunk.length;
+       hash.update(chunk);
+       const data=carry.length?Buffer.concat([carry,chunk]):chunk;
+       const end=data.length-data.length%3;
+       yield data.toString('base64',0,end);
+       carry=data.subarray(end);
+     }
+     if(size!==item.size)throw Error('Arquivo alterado durante backup. Repita a operação.');
+     yield carry.toString('base64')+'","sha256":"'+hash.digest('hex')+'"}';
+   }
+   yield ']}';
+ }
+ try{
+   const zip=zlib.createGzip();
+   await pipeline(encode(),zip,fs.createWriteStream(tmp,{flags:'wx',mode:0o600,flush:true}));
+   const after=filesIn(root);
+   if(after.length!==files.length||after.some((item,i)=>item.path!==files[i].path||
+      item.size!==files[i].size||item.mtime!==files[i].mtime))
+     throw Error('Projeto alterado durante o backup. Repita a operação.');
+   const compressedBytes=fs.statSync(tmp).size;
+   if(compressedBytes>MAX_ARCHIVE||zip.bytesWritten>MAX_ARCHIVE*1.4)throw Error('Backup acima do limite de restauração.');
+   fs.renameSync(tmp,out);
+   return {path:out,compressedBytes};
+ }finally{fs.rmSync(tmp,{force:true});}
 }
 function makeArchive(documentsDir){
  const root=rootOf(documentsDir);
  if(!fs.existsSync(path.join(root,'engenharia360.sqlite')))throw Error('Banco SQLite local não encontrado.');
  let total=0;
- const files=filesIn(root).map(({path:name,bytes})=>{
+ const files=filesIn(root).map(({path:name,file,size})=>{
+   const bytes=fs.readFileSync(file);
    total+=bytes.length;if(total>MAX_ARCHIVE)throw Error('Projeto acima de 1 GiB; backup não foi criado.');
    return {path:name,size:bytes.length,sha256:sha(bytes),data:bytes.toString('base64')};
  });
@@ -79,4 +121,4 @@ function restoreCompleteArchive(documentsDir,file){
    return {restored:archive.files.length,previous:moved?before:null};
  }finally{if(fs.existsSync(staged))fs.rmSync(staged,{recursive:true,force:true});}
 }
-module.exports={makeArchive,parseArchive,saveCompleteArchive,inspectCompleteArchive,restoreCompleteArchive};
+module.exports={saveStreamingArchive,makeArchive,parseArchive,saveCompleteArchive,inspectCompleteArchive,restoreCompleteArchive};

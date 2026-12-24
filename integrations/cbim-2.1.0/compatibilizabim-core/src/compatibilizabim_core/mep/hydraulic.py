@@ -5,6 +5,7 @@ from cbim_sdk.models import Equipment,Fitting,Pipe,Point3D,SourceRef,System
 from ..cad.model import CadDocument,CadInsert,CadLine,CadPolyline
 from .common import diameter_m_with_source,fitting_type_from_label
 from .evidence import MepEvidenceEngine
+from .text_intelligence import parse_text_facts
 
 @dataclass(frozen=True)
 class HydraulicConfig:
@@ -49,7 +50,17 @@ class HydraulicRecognizer:
                 diameter=ev.diameter_mm/1000.0; diameter_source=ev.diameter_source or 'corroborating_evidence'
             else:
                 diameter,diameter_source=diameter_m_with_source(entity,self.config.default_diameter_mm)
+            # A layer DN identifies this entity more precisely than a nearby callout.
+            label = entity.layer.replace('_', ' ')
+            explicit = parse_text_facts(label).diameter_mm
+            conflict = False
+            if semantic.target == 'pipe' and explicit is not None:
+                conflict = ev.diameter_mm is not None and abs(explicit - ev.diameter_mm) > 1e-6
+                diameter, diameter_source = explicit / 1000, 'explicit_token'
             common={'service':code,'semantic_evidence':semantic.evidence,'diameter_source':diameter_source,'evidence_score':round(ev.score,4),'evidence_reasons':','.join(ev.reasons),'evidence_decision':ev.decision,'strong_evidence_count':ev.strong_evidence_count}
+            if conflict:
+                common.update(requires_review=True, review_reason='diameter_conflict',
+                              layer_diameter_mm=explicit, alternative_diameter_mm=ev.diameter_mm)
             if ev.material: common['material_hint']=ev.material
             if ev.nearby_text: common['nearby_text_evidence']=ev.nearby_text[:240]
             if ev.associated_text_ids: common['associated_text_ids']=','.join(ev.associated_text_ids)

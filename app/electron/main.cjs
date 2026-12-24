@@ -6,18 +6,23 @@ const {cbimIfcGuid, resolveStudioIfcSource} = require('./studioIfc.cjs');
 const { createCbimApplication } = require('./cbimApplication.cjs');
 const { p2Request } = require('./p2Bridge.cjs');
 const { createJobQueue } = require('./cbimJobQueue.cjs');
-const cbimConversionQueue = createJobQueue((context) => convertDwg(context));
+const cbimConversionQueue = createJobQueue((context,signal) => convertDwg({...context,signal}));
 const cbimApplication = createCbimApplication({
-  convertDwg: async context => cbimConversionQueue.enqueue(context).promise,
+  convertDwg: async context => {
+    const job=cbimConversionQueue.enqueue(context);
+    context.onProgress({jobId:job.id,stage:'Conversão na fila'});
+    return job.promise;
+  },
   cancelConversion,
   listWorkspaces: listCbimWorkspaces,
   openStudio: openStudioWindow
 });
 // Alguns computadores sem driver gráfico compatível encerram o renderer ao iniciar.
 // O Engenharia 360 continua funcional offline sem aceleração de hardware.
-let activeBimProcess = null;
+const {moduleDirectory,monitor}=require('./processControl.cjs');
+const activeBimProcesses=new Map();
 const { atomicSaveSqlite, readSqliteFile } = require('./databaseStore.cjs');
-const {saveCompleteArchive,inspectCompleteArchive,restoreCompleteArchive}=require('./engineeringArchive.cjs');
+const {saveStreamingArchive,inspectCompleteArchive,restoreCompleteArchive}=require('./engineeringArchive.cjs');
 const databasePath = () => { const root = path.join(app.getPath('documents'), 'Engenharia360'); fs.mkdirSync(root, { recursive: true }); return path.join(root, 'engenharia360.sqlite'); };
 const {guardedIpc,validateSources}=require('./ipcPolicy.cjs');
 let mainWindow;
@@ -25,12 +30,18 @@ const dev=app.isPackaged ? undefined : process.env.VITE_DEV_SERVER_URL;
 if(dev && dev!=='http://127.0.0.1:5173')throw Error('Servidor de desenvolvimento inválido.');
 const home=dev ? new URL(dev) : require('node:url').pathToFileURL(path.join(__dirname,'..','dist','index.html'));
 const ipcMain=guardedIpc(nativeIpc,()=>mainWindow,home,studioWorkspaceForViewer);
+for(const method of ['put','read']){
+  ipcMain.on('ifc:'+method,(event,value)=>{
+    const store=require('./ifcStore.cjs').ifcStore(path.dirname(databasePath()));
+    event.returnValue=store[method](value);
+  });
+}
 ipcMain.on('engineering-db:load-sync', (event) => {
   try { const file = databasePath(); event.returnValue = fs.existsSync(file) ? readSqliteFile(file).toString('base64') : null; }
   catch (error) { event.returnValue = { ok: false, error: String(error.message || error) }; }
 });
 ipcMain.on('engineering-db:save-sync', (event, base64) => {
-  try { atomicSaveSqlite(databasePath(), String(base64)); event.returnValue = true; }
+  try { atomicSaveSqlite(databasePath(), base64); event.returnValue = true; }
   catch (error) { event.returnValue = { ok: false, error: String(error.message || error) }; }
 });
 ipcMain.handle('engineering-db:path', () => databasePath());
@@ -38,7 +49,9 @@ ipcMain.handle('engineering-db:path', () => databasePath());
 ipcMain.handle('engineering-backup:save',async()=>{
  const choice=await dialog.showSaveDialog({title:'Exportar obra completa (SQLite + arquivos BIM/IFC/DWG)',defaultPath:path.join(app.getPath('documents'),'CompatibilizaBIM-completo-'+new Date().toISOString().slice(0,10)+'.cbim.gz'),filters:[{name:'Backup completo CompatibilizaBIM',extensions:['gz']}]});
  if(choice.canceled||!choice.filePath)return {canceled:true};
- return saveCompleteArchive(app.getPath('documents'),choice.filePath);
+ if(activeBimProcesses.size||cbimConversionQueue.snapshot().some(j=>!j.finishedAt))
+   throw Error('Aguarde o processamento BIM antes de exportar o backup.');
+ return saveStreamingArchive(app.getPath('documents'),choice.filePath);
 });
 let selectedBackup=null;
 ipcMain.handle('engineering-backup:preview',async()=>{
@@ -55,6 +68,8 @@ ipcMain.handle('engineering-backup:restore',async(_event,file)=>{
    title:'Restaurar todos os dados locais?',message:'Restaurar '+preview.count+' arquivos do backup completo?',
    detail:'O diretório atual Engenharia360 será preservado numa pasta before-restore. A aplicação será reiniciada.'});
  if(confirmation.response!==1)return {canceled:true};
+ if(activeBimProcesses.size||cbimConversionQueue.snapshot().some(j=>!j.finishedAt))
+   throw Error('Aguarde o processamento BIM antes de restaurar o backup.');
  const result=restoreCompleteArchive(app.getPath('documents'),file);
  app.relaunch();app.quit();
  return result;
@@ -64,8 +79,7 @@ function runBimPython(args) {
   return new Promise((resolve, reject) => {
     const root = path.join(__dirname, '..');
     const packagedRoot = process.resourcesPath || root;
-    const moduleRoot = fs.existsSync(path.join(packagedRoot, 'modules'))
-      ? path.join(packagedRoot, 'modules') : path.join(root, 'modules');
+    const moduleRoot = moduleDirectory(packagedRoot,root,app.isPackaged);
     const packagedCli = path.join(packagedRoot, 'runtime', 'cbim-runtime.exe');
     const embeddedPython = path.join(packagedRoot, 'runtime', process.platform === 'win32' ? 'python.exe' : 'python');
     let program, commandArgs;
@@ -86,23 +100,26 @@ function runBimPython(args) {
         commandArgs = ['ifc-legacy', ...args];
       }
     } else {
+      if(app.isPackaged&&!fs.existsSync(embeddedPython))throw Error('Runtime IFC ausente na instalação.');
       program = fs.existsSync(embeddedPython) ? embeddedPython : (process.env.PYTHON || 'python');
       const pythonRoot = path.dirname(program);
       if (fs.existsSync(embeddedPython)) env.PYTHONHOME = pythonRoot;
       env.PYTHONPATH = [moduleRoot, path.join(pythonRoot, 'Lib', 'site-packages'), process.env.PYTHONPATH].filter(Boolean).join(path.delimiter);
       commandArgs = args[0] === '-m' ? args : ['-m', 'compatibilizabim', ...args];
     }
-    const child = spawn(program, commandArgs, { cwd: moduleRoot, env, windowsHide: true });
-    activeBimProcess = child;
+    const child = spawn(program, commandArgs, { cwd: moduleRoot, env, detached:process.platform!=='win32', windowsHide: true });
+    const control=monitor(child);
+    activeBimProcesses.set(child,control);
     let stdout = '', stderr = '';
     child.stdout.on('data', chunk => {
       stdout += chunk.toString();
-      if (stdout.length > 8_000_000) child.kill();
+      if (stdout.length > 8_000_000) control.stop('Limite de saída BIM excedido.');
     });
     child.stderr.on('data', chunk => { stderr = (stderr + chunk.toString()).slice(-200_000); });
-    child.on('error', error => { activeBimProcess = null; reject(error); });
+    child.on('error', error => { activeBimProcesses.delete(child); reject(error); });
     child.on('close', code => {
-      activeBimProcess = null;
+      activeBimProcesses.delete(child);
+      if(control.failure)return reject(control.failure);
       if (code === 0) resolve({ stdout, stderr });
       else reject(new Error(stderr || stdout || 'Motor BIM encerrado com código ' + code));
     });
@@ -168,7 +185,18 @@ ipcMain.handle('cbim:render-studio-ifc', async (event, ids) => {
   }
 });
 
-ipcMain.handle('bim:clash-base64', async (event, files, options = {}) => { validateSources(files,options); event.sender.send('bim:progress', { percent: 10, stage: 'Preparando modelos IFC' }); const root = path.join(app.getPath('documents'), 'Engenharia360', 'BIM', 'models'); fs.mkdirSync(root, { recursive: true }); const paths = []; for (const file of files || []) { const target = path.join(root, `${require('node:crypto').randomUUID()}-${path.basename(file.name).replace(/[^a-zA-Z0-9._-]/g, '_')}`); fs.writeFileSync(target, Buffer.from(String(file.base64), 'base64')); paths.push(target); } event.sender.send('bim:progress', { percent: 30, stage: 'Processando geometria com IfcOpenShell' }); const result = await runBimPython(['-m', 'compatibilizabim.bridge_cli', paths[0], paths[1], '--mode', options.mode || 'intersection', '--tolerance', String(options.tolerance ?? .002), '--clearance', String(options.clearance ?? .05)]); event.sender.send('bim:progress', { percent: 100, stage: 'Análise concluída' }); return JSON.parse(result.stdout.trim()); });
+ipcMain.handle('bim:clash-base64', async (event, files, options = {}) => {
+  validateSources(files,options);
+  const root=path.dirname(databasePath());
+  const store=require('./ifcStore.cjs').ifcStore(root);
+  const paths=files.map(file=>path.join(root,'ifc-blobs',store.put(file.base64)+'.ifc'));
+  event.sender.send('bim:progress',{percent:30,stage:'Processando geometria com IfcOpenShell'});
+  const result=await runBimPython(['-m','compatibilizabim.bridge_cli',...paths,
+    '--mode',options.mode||'intersection','--tolerance',String(options.tolerance??.002),
+    '--clearance',String(options.clearance??.05)]);
+  event.sender.send('bim:progress',{percent:100,stage:'Análise concluída'});
+  return JSON.parse(result.stdout.trim());
+});
 ipcMain.handle('cbim:conversion-jobs', () => cbimConversionQueue.snapshot());
 ipcMain.handle('cbim:list-workspaces', () => cbimApplication.query('GetHistory', { documentsDir: app.getPath('documents') }));
 ipcMain.handle('cbim:open-studio', (event, workspacePath) => cbimApplication.execute('OpenProject', {
@@ -189,7 +217,9 @@ ipcMain.handle('bim:convert-dwg-base64', async (event, input) => cbimApplication
   isPackaged: app.isPackaged,
   onProgress: (progress) => { if (!event.sender.isDestroyed()) event.sender.send('bim:progress', progress); }
 }));
-ipcMain.handle('bim:cancel', async () => { const cbim = await cbimApplication.execute('CancelConversion', {}); if (!activeBimProcess) return cbim; activeBimProcess.kill(); activeBimProcess = null; return true; });
+ipcMain.handle('bim:cancel', (_event,id) => {
+  return typeof id==='string' && cbimConversionQueue.cancel(id);
+});
 
 function runEngineeringMath(request) {
   return new Promise((resolve,reject) => {
@@ -239,4 +269,8 @@ app.whenReady().then(async () => {
 });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
 
-app.on('before-quit', stopAllStudios);
+app.on('before-quit', ()=>{
+  cbimConversionQueue.cancelAll();
+  for(const control of activeBimProcesses.values())control.stop();
+  stopAllStudios();
+});

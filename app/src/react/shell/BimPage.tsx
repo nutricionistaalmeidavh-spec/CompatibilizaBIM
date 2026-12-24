@@ -29,6 +29,7 @@ export function BimPage({db,obraId,version,onChange,studyId='',onSelectStudy,tar
   const [error,setError]=React.useState('');
   const [unitlessScale,setUnitlessScale]=React.useState('1');
   const [fileQuery,setFileQuery]=React.useState('');
+  const [jobId,setJobId]=React.useState('');
   const [progress,setProgress]=React.useState('');
   React.useEffect(()=>{if(target?.kind==='bim-conciliacao')setStep('4D/5D');},[target?.kind,target?.id]);
   const [workspaces,setWorkspaces]=React.useState<any[]>([]);
@@ -90,13 +91,23 @@ export function BimPage({db,obraId,version,onChange,studyId='',onSelectStudy,tar
       if(!bim?.convertDwgBase64)throw Error('A conversão DWG necessita do Electron.');
       const format=checkImportFile(file);
       if(format!=='dwg'&&format!=='dxf')throw Error('A conversão CAD aceita somente DWG ou DXF.');
-      const off=bim.onProgress?.((p:any)=>setProgress(p.stage||'Processando'));
+      const off=bim.onProgress?.((p:any)=>{if(p.jobId)setJobId(p.jobId);setProgress(p.stage||'Processando');});
       let result;
       try{result=await bim.convertDwgBase64({name:file.name,base64:await toBase64(file),discipline,unitlessScaleToM:format==='dxf'?Number(unitlessScale):undefined});}
-      finally{off?.();setProgress('');}
+      finally{setJobId('');off?.();setProgress('');}
       if(!result?.report?.ifc_sanity_passed)throw Error('Conversor não validou o IFC; nenhuma conclusão será registrada.');
       if(result.ifcBase64&&project)salvarModeloBimProjeto(db,project.id,{nome:result.ifcName,arquivoNome:result.ifcName,arquivoHash:await sha256Identity(Uint8Array.from(atob(result.ifcBase64),c=>c.charCodeAt(0))),arquivoBase64:result.ifcBase64,disciplina:discipline,elementos:[]});
-      setMessage(format.toUpperCase()+' convertido com IFC validado; pendências de revisão: '+(result.report.review_pending_count||0)+'. '+(result.report.warnings||[]).join(' · ')+' · Arquivos locais: '+result.outputDir);
+      const report=result.report;
+      const summary=[
+        format.toUpperCase()+' convertido · '+(report.ifcopenshell_valid===true?'Esquema IFC validado':'Verificação básica IFC'),
+        'Importação: '+(100*report.import_coverage).toFixed(1)+'%',
+        'Pendências: '+(report.review_pending_count??0),
+        'Cotas Z sem resolução: '+(report.z_unresolved_count??0),
+        'Cotas conflitantes: '+(report.z_conflicting_count??0),
+        result.tooLarge?'IFC acima de 64 MiB salvo apenas em disco':null,
+        result.studioError,...(report.warnings||[]),'Arquivos locais: '+result.outputDir
+      ];
+      setMessage(summary.filter(Boolean).join(' · '));
       setWorkspaces(await bim.listWorkspaces());
     });
   };
@@ -136,6 +147,6 @@ export function BimPage({db,obraId,version,onChange,studyId='',onSelectStudy,tar
     {step==='Legado da obra'&&<><p className="studio-muted">Modelos e conflitos gravados diretamente na obra, mantidos no SQLite original. Não são somados às análises dos estudos BIM e não serão migrados automaticamente.</p><LinkedBimPanel db={db} obraId={obraId} onChange={onChange}/></>}
     {(message||progress)&&<p role="status">{progress||message}</p>}
     {error&&<p role="alert" className="cbim-react-error">{error} Os arquivos existentes foram preservados; corrija a fonte ou consulte o log local antes de tentar novamente.</p>}
-    {busy&&<div aria-busy="true" className="cbim-react-toolbar"><p>Processamento em andamento…</p><button type="button" onClick={()=>{void runtime()?.cancel?.();setProgress('Cancelamento solicitado; conferindo encerramento do job…');}}>Cancelar job</button></div>}
+    {busy&&jobId&&<div aria-busy="true" className="cbim-react-toolbar"><p>Processamento em andamento…</p><button type="button" onClick={()=>{void runtime()?.cancel?.(jobId);setProgress('Cancelamento solicitado; conferindo encerramento do job…');}}>Cancelar job</button></div>}
   </section>;
 }

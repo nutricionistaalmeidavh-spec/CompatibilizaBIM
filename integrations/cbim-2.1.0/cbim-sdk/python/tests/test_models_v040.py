@@ -12,3 +12,11 @@ def test_new_architectural_and_mep_objects_round_trip():
     loaded = CBIMProject.model_validate_json(project.model_dump_json(exclude_computed_fields=True))
     assert loaded.element_counts() == {'stair':1,'sanitary_terminal':1,'furniture':1}
     assert loaded.elements[1].system_id == 'sys'
+
+
+def test_wall_serialized_length_is_recomputed():
+    from cbim_sdk.models import Wall
+    wall = Wall(start={'x':0,'y':0},end={'x':3,'y':4},thickness=.2,height=3)
+    data = wall.model_dump()
+    data['length'] = 99
+    assert Wall.model_validate(data).length == 5

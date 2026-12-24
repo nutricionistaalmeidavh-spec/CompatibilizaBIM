@@ -1,3 +1,4 @@
+import {storeSource,modelRow,migrateSources,portableDatabase} from './ifcSources.js';
 import {prepararVinculoBim} from '../src/engineering/contextualStudies.js';
 import {simularImpacto5D} from '../src/engineering/p4Impact.js';
 import {validarCalculoIndependente} from '../src/validation/independentOracle.js';
@@ -28,7 +29,13 @@ function base64ParaBytes(base64) {
 
 export function salvarBanco(db = dbAtual) {
   if (!db) throw new Error('Banco ainda não foi aberto');
-  const base64 = bytesParaBase64(db.export());
+  const bytes = db.export();
+  if(globalThis.engineeringStorage?.saveBytesSync){
+    const result=globalThis.engineeringStorage.saveBytesSync(bytes);
+    if(result!==true)throw Error(result?.error||'Falha na gravação SQLite.');
+    return;
+  }
+  const base64 = bytesParaBase64(bytes);
   if (globalThis.engineeringStorage?.saveSync) {
     const result = globalThis.engineeringStorage.saveSync(base64);
     if (result !== true) throw new Error(result?.error || 'Não foi possível salvar o banco local. O último estado em disco foi preservado.');
@@ -44,6 +51,7 @@ export async function abrirBanco() {
   dbAtual = salvo ? new SQL.Database(base64ParaBytes(salvo)) : new SQL.Database();
   try {
     migrarBancoCompatibilidade(dbAtual, schemaSql);
+    migrateSources(dbAtual);
     salvarBanco();
   } catch (error) {
     dbAtual.close();
@@ -420,11 +428,11 @@ export function salvarPendencia(db, obraId, dados) {
 export function salvarModeloBim(db, obraId, dados) {
   const id = dados.id ?? `bim_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
   const agora = new Date().toISOString();
-  db.run('INSERT INTO bim_modelos (id,obra_id,nome,disciplina,arquivo_nome,arquivo_hash,arquivo_base64,revisao,elementos_json,criado_em,atualizado_em) VALUES (?,?,?,?,?,?,?,?,?,?,?)', [id, obraId, dados.nome, dados.disciplina ?? 'não definida', dados.arquivoNome ?? dados.nome, dados.arquivoHash ?? null, dados.arquivoBase64 ?? null, Number(dados.revisao ?? 1), JSON.stringify(dados.elementos ?? []), agora, agora]);
+  db.run('INSERT INTO bim_modelos (id,obra_id,nome,disciplina,arquivo_nome,arquivo_hash,arquivo_base64,revisao,elementos_json,criado_em,atualizado_em) VALUES (?,?,?,?,?,?,?,?,?,?,?)', [id, obraId, dados.nome, dados.disciplina ?? 'não definida', dados.arquivoNome ?? dados.nome, dados.arquivoHash ?? null, storeSource(dados), Number(dados.revisao ?? 1), JSON.stringify(dados.elementos ?? []), agora, agora]);
   registrarHistorico(db, obraId, 'bim_modelo', id, 'importado', { nome: dados.nome, disciplina: dados.disciplina }); salvarBanco(db); return id;
 }
 
-export function listarModelosBim(db, obraId) { return linhas(db, 'SELECT * FROM bim_modelos WHERE obra_id = ? ORDER BY atualizado_em DESC', [obraId]).map((item) => ({ ...item, elementos: JSON.parse(item.elementos_json || '[]') })); }
+export function listarModelosBim(db, obraId) { return linhas(db, 'SELECT * FROM bim_modelos WHERE obra_id = ? ORDER BY atualizado_em DESC', [obraId]).map(modelRow); }
 
 export function salvarAnaliseBim(db, obraId, dados) {
   const id = dados.id ?? `bimanalise_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
@@ -467,7 +475,7 @@ export function vincularProjetoBimObra(db,projetoId,obraId) {
 export function buscarProjetoBim(db, projetoId) {
   const projeto = linhas(db, 'SELECT * FROM bim_projetos WHERE id = ?', [projetoId])[0];
   if (!projeto) return null;
-  projeto.modelos = linhas(db, 'SELECT * FROM bim_modelos_avulsos WHERE projeto_id = ? ORDER BY atualizado_em DESC', [projetoId]).map((item) => ({ ...item, elementos: JSON.parse(item.elementos_json || '[]') }));
+  projeto.modelos = linhas(db, 'SELECT * FROM bim_modelos_avulsos WHERE projeto_id = ? ORDER BY atualizado_em DESC', [projetoId]).map(modelRow);
   projeto.analises = linhas(db, 'SELECT * FROM bim_analises_avulsas WHERE projeto_id = ? ORDER BY criado_em DESC, rowid DESC', [projetoId]).map((item) => ({ ...item, conflitos: JSON.parse(item.conflitos_json || '[]') }));
   return projeto;
 }
@@ -475,7 +483,7 @@ export function buscarProjetoBim(db, projetoId) {
 export function salvarModeloBimProjeto(db, projetoId, dados) {
   const id = dados.id ?? `bimavulso_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
   const agora = new Date().toISOString();
-  db.run('INSERT INTO bim_modelos_avulsos (id,projeto_id,nome,disciplina,arquivo_nome,arquivo_hash,arquivo_base64,revisao,elementos_json,criado_em,atualizado_em) VALUES (?,?,?,?,?,?,?,?,?,?,?)', [id, projetoId, dados.nome, dados.disciplina ?? 'não definida', dados.arquivoNome ?? dados.nome, dados.arquivoHash ?? null, dados.arquivoBase64 ?? null, Number(dados.revisao ?? 1), JSON.stringify(dados.elementos ?? []), agora, agora]);
+  db.run('INSERT INTO bim_modelos_avulsos (id,projeto_id,nome,disciplina,arquivo_nome,arquivo_hash,arquivo_base64,revisao,elementos_json,criado_em,atualizado_em) VALUES (?,?,?,?,?,?,?,?,?,?,?)', [id, projetoId, dados.nome, dados.disciplina ?? 'não definida', dados.arquivoNome ?? dados.nome, dados.arquivoHash ?? null, storeSource(dados), Number(dados.revisao ?? 1), JSON.stringify(dados.elementos ?? []), agora, agora]);
   db.run('UPDATE bim_projetos SET atualizado_em = ? WHERE id = ?', [agora, projetoId]);
   salvarBanco(db); return id;
 }
@@ -541,7 +549,7 @@ export function atualizarConflitoBim(db, analiseId, indice, status) {
 }
 
 export function exportarBackup(db) {
-  const bytes = db.export();
+  const bytes = portableDatabase(db);
   return JSON.stringify({
     versao: 1, exportadoEm: new Date().toISOString(),
     tamanhoBytes: bytes.length, checksumCrc32: calcularChecksumCrc32(bytes),

@@ -102,6 +102,14 @@ class Wall(ElementBase):
     thickness: float = Field(gt=0)
     height: float = Field(gt=0)
 
+    @model_validator(mode="before")
+    @classmethod
+    def read_derived_length(cls, data):
+        # Legacy project files include this derived field. Endpoints remain authoritative.
+        if isinstance(data, dict) and "length" in data:
+            return {k: v for k, v in data.items() if k != "length"}
+        return data
+
     @computed_field
     @property
     def length(self) -> float:

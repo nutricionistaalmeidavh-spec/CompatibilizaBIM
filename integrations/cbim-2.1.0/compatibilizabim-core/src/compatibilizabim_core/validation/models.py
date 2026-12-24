@@ -80,6 +80,8 @@ class DisciplineValidationReport(ValidationModel):
     xref_missing: list[str] = Field(default_factory=list)
     ifc_exported: bool = False
     ifc_sanity_passed: bool = False
+    ifcopenshell_valid: bool | None = None
+    ifcopenshell_issues: int = 0
     warnings: list[str] = Field(default_factory=list)
     errors: list[str] = Field(default_factory=list)
     passed: bool

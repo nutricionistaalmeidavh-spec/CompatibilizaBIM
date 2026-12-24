@@ -4,6 +4,7 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { randomBytes } = require('node:crypto');
 const { pythonStudioCommand, studioLicenseArguments } = require('./studioWindow.cjs');
+const {monitor}=require('./processControl.cjs');
 const activeConversions = new Set();
 
 const DISCIPLINES = new Set(['architecture', 'structure', 'hydraulic', 'fire']);
@@ -41,14 +42,15 @@ function parseCbimBatch(batch, expectedDiscipline, format = 'dwg') {
   return report;
 }
 
-async function runCbimProcess(program, args, { cwd, env, logPath, onProgress = () => {} }) {
+async function runCbimProcess(program, args, { cwd, env, logPath, signal, onProgress = () => {} }) {
   const result = await new Promise((resolve, reject) => {
-    const child = spawn(program, args, { cwd, env, windowsHide: true });
-    activeConversions.add(child);
+    const child = spawn(program, args, { cwd, env, detached:process.platform!=='win32', windowsHide: true });
+    const control=monitor(child,{signal});
+    activeConversions.add(control);
     let stdout = '', stderr = '';
     child.stdout.on('data', value => {
       stdout += value.toString();
-      if (stdout.length > 5_000_000) child.kill();
+      if (stdout.length > 5_000_000) control.stop("Limite de saída da conversão excedido.");
     });
     child.stderr.on('data', value => {
       const chunk = value.toString();
@@ -59,7 +61,8 @@ async function runCbimProcess(program, args, { cwd, env, logPath, onProgress = (
     });
     child.on('error', reject);
     child.on('close', code => {
-      activeConversions.delete(child);
+      activeConversions.delete(control);
+      if(control.failure)return reject(control.failure);
       resolve({ code, stdout, stderr });
     });
   });
@@ -73,13 +76,13 @@ async function runCbimProcess(program, args, { cwd, env, logPath, onProgress = (
 
 function cancelConversion() {
   let stopped = 0;
-  for (const child of activeConversions) {
-    if (!child.killed) { child.kill(); stopped++; }
+  for (const control of activeConversions) {
+    if(control.stop())stopped++;
   }
   return stopped > 0;
 }
 
-async function convertDwg({ input, documentsDir, appSourceDir, resourcesDir, pythonExecutable, isPackaged = false, licenseMode = process.env.CBIM_STUDIO_LICENSE_MODE, runProcess = runCbimProcess, onProgress = () => {} }) {
+async function convertDwg({ signal, input, documentsDir, appSourceDir, resourcesDir, pythonExecutable, isPackaged = false, licenseMode = process.env.CBIM_STUDIO_LICENSE_MODE, runProcess = runCbimProcess, onProgress = () => {} }) {
   const request = parseCadRequest(input);
   const isDxf = request.format === 'dxf';
   const command = pythonStudioCommand({ appSourceDir, resourcesDir });
@@ -93,6 +96,8 @@ async function convertDwg({ input, documentsDir, appSourceDir, resourcesDir, pyt
   const sdkSrc = path.join(integrated, 'cbim-sdk', 'python', 'src');
   if (!fs.existsSync(coreSrc) || !fs.existsSync(sdkSrc)) throw new Error('Core 2.1 e contratos SDK ausentes nesta instalação.');
 
+  if(isPackaged && !packedRuntime && !fs.existsSync(command.program))throw Error('Runtime CAD ausente na instalação.');
+  signal?.throwIfAborted();
   const python = pythonExecutable || command.program;
   const env = command.env;
   // O modo gratuito é o padrão inclusive no instalador Windows.
@@ -104,7 +109,7 @@ async function convertDwg({ input, documentsDir, appSourceDir, resourcesDir, pyt
       ...(packedRuntime ? ['studio'] : ['-m', 'compatibilizabim_core.desktop.p1_launcher']),
       'verify', ...commercialArgs.slice(1), '--feature', 'cad_to_cbim'
     ];
-    const check = await runProcess(python, verifyArgs, { cwd: core, env });
+    const check = await runProcess(python, verifyArgs, { signal, cwd: core, env });
     if (check.code !== 0) {
       throw new Error('Licença offline não autorizou conversão CAD: ' + (check.stderr || check.stdout || 'verificação recusada'));
     }
@@ -135,7 +140,7 @@ async function convertDwg({ input, documentsDir, appSourceDir, resourcesDir, pyt
   else if (!isPackaged && fs.existsSync(bridgeProject)) args.push('--bridge-project', bridgeProject);
   else throw new Error('Ponte ACadSharp não empacotada ou indisponível para importar DWG.');
   onProgress({ stage: 'Importação '+request.format.toUpperCase()+' e reconhecimento CBIM', status: 'running' });
-  const result = await runProcess(python, args, { cwd: core, env, logPath, onProgress });
+  const result = await runProcess(python, args, { signal, cwd: core, env, logPath, onProgress });
 
   const batchPath = path.join(outputDir, 'validation-batch.json');
   if (!fs.existsSync(batchPath)) {
@@ -160,7 +165,7 @@ async function convertDwg({ input, documentsDir, appSourceDir, resourcesDir, pyt
       'prepare', '--project', cbimPath, '--source', inputPath, '--discipline', request.discipline,
       '--workspace', workspace, '--validation-report', validationPath
     ];
-    const prepared = await runProcess(python, prepareArgs, { cwd: core, env, logPath, onProgress });
+    const prepared = await runProcess(python, prepareArgs, { signal, cwd: core, env, logPath, onProgress });
     if (prepared.code === 0 && fs.existsSync(path.join(workspace, 'workspace.json'))) workspaceDir = workspace;
     else studioError = 'O IFC foi exportado, mas não foi possível criar o Studio: ' + (prepared.stderr || 'erro de preparação');
   } else {

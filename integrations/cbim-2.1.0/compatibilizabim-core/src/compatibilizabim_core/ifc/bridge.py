@@ -10,8 +10,23 @@ _PAYLOAD_RE=re.compile(r"/\*CBIM_PAYLOAD_BASE64:([A-Za-z0-9+/=]+)\*/")
 _IFC64="0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_$"
 
 
-def _s(v:str|None)->str:
-    return "$" if v is None else "'"+v.replace("'","''")+"'"
+def _s(v: str | None) -> str:
+    if v is None:
+        return "$"
+    # STEP strings must survive CAD control sequences and non-ASCII layer names.
+    if not v.isascii() or not v.isprintable() or chr(92) in v:
+        slash = chr(92)
+        return "'" + slash + "X2" + slash + v.encode("utf-16-be").hex().upper() + slash + "X0" + slash + "'"
+    return "'" + v.replace("'", "''") + "'"
+
+
+def _real(value: float) -> str:
+    if not math.isfinite(value):
+        raise ValueError("Valor IFC não finito")
+    mantissa, sep, exponent = format(value, ".15G").partition("E")
+    return mantissa + ("" if "." in mantissa else ".") + sep + exponent
+
+
 def _guid(seed:str)->str:
     n=uuid.uuid5(uuid.NAMESPACE_URL,seed).int; chars=[]
     for _ in range(22): chars.append(_IFC64[n%64]); n//=64
@@ -20,20 +35,20 @@ class _Step:
     def __init__(self): self.rows=[]
     def add(self,e:str)->int: self.rows.append(e); return len(self.rows)
 def _axis(s:_Step,x:float,y:float,z:float=0.,angle:float=0.)->int:
-    p=s.add(f"IFCCARTESIANPOINT(({x:.9g},{y:.9g},{z:.9g}))"); zd=s.add("IFCDIRECTION((0.,0.,1.))"); xd=s.add(f"IFCDIRECTION(({math.cos(angle):.9g},{math.sin(angle):.9g},0.))"); return s.add(f"IFCAXIS2PLACEMENT3D(#{p},#{zd},#{xd})")
+    p=s.add(f"IFCCARTESIANPOINT(({_real(x)},{_real(y)},{_real(z)}))"); zd=s.add("IFCDIRECTION((0.,0.,1.))"); xd=s.add(f"IFCDIRECTION(({_real(math.cos(angle))},{_real(math.sin(angle))},0.))"); return s.add(f"IFCAXIS2PLACEMENT3D(#{p},#{zd},#{xd})")
 def _box_shape(s:_Step,ctx:int,x:float,y:float,z:float)->int:
-    a=_axis(s,0,0,0); b=s.add(f"IFCBLOCK(#{a},{max(x,1e-6):.9g},{max(y,1e-6):.9g},{max(z,1e-6):.9g})"); r=s.add(f"IFCSHAPEREPRESENTATION(#{ctx},'Body','CSG',(#{b}))"); return s.add(f"IFCPRODUCTDEFINITIONSHAPE($,$,(#{r}))")
+    a=_axis(s,0,0,0); b=s.add(f"IFCBLOCK(#{a},{_real(max(x,1e-6))},{_real(max(y,1e-6))},{_real(max(z,1e-6))})"); r=s.add(f"IFCSHAPEREPRESENTATION(#{ctx},'Body','CSG',(#{b}))"); return s.add(f"IFCPRODUCTDEFINITIONSHAPE($,$,(#{r}))")
 def _poly_shape(s:_Step,ctx:int,coords:list[tuple[float,float]],thickness:float)->int:
-    points=[s.add(f"IFCCARTESIANPOINT(({x:.9g},{y:.9g}))") for x,y in coords]
+    points=[s.add(f"IFCCARTESIANPOINT(({_real(x)},{_real(y)}))") for x,y in coords]
     if len(points)>=2: points.append(points[0])
-    poly=s.add("IFCPOLYLINE(("+','.join(f'#{p}' for p in points)+"))"); profile=s.add(f"IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,$,#{poly})"); pos=_axis(s,0,0,0); d=s.add("IFCDIRECTION((0.,0.,1.))"); solid=s.add(f"IFCEXTRUDEDAREASOLID(#{profile},#{pos},#{d},{max(thickness,1e-6):.9g})"); rep=s.add(f"IFCSHAPEREPRESENTATION(#{ctx},'Body','SweptSolid',(#{solid}))"); return s.add(f"IFCPRODUCTDEFINITIONSHAPE($,$,(#{rep}))")
+    poly=s.add("IFCPOLYLINE(("+','.join(f'#{p}' for p in points)+"))"); profile=s.add(f"IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,$,#{poly})"); pos=_axis(s,0,0,0); d=s.add("IFCDIRECTION((0.,0.,1.))"); solid=s.add(f"IFCEXTRUDEDAREASOLID(#{profile},#{pos},#{d},{_real(max(thickness,1e-6))})"); rep=s.add(f"IFCSHAPEREPRESENTATION(#{ctx},'Body','SweptSolid',(#{solid}))"); return s.add(f"IFCPRODUCTDEFINITIONSHAPE($,$,(#{rep}))")
 def _swept_disk_shape(s:_Step,ctx:int,segments,diameter:float)->int:
     solids=[]
     for a,b in segments:
         ax,ay,az=(a.x,a.y,a.z) if hasattr(a,'x') else a;bx,by,bz=(b.x,b.y,b.z) if hasattr(b,'x') else b
         if math.dist((ax,ay,az),(bx,by,bz))<=1e-9:continue
-        p1=s.add(f"IFCCARTESIANPOINT(({ax:.9g},{ay:.9g},{az:.9g}))");p2=s.add(f"IFCCARTESIANPOINT(({bx:.9g},{by:.9g},{bz:.9g}))")
-        curve=s.add(f"IFCPOLYLINE((#{p1},#{p2}))");solids.append(s.add(f"IFCSWEPTDISKSOLID(#{curve},{max(diameter/2,1e-6):.9g},$,$,$)"))
+        p1=s.add(f"IFCCARTESIANPOINT(({_real(ax)},{_real(ay)},{_real(az)}))");p2=s.add(f"IFCCARTESIANPOINT(({_real(bx)},{_real(by)},{_real(bz)}))")
+        curve=s.add(f"IFCPOLYLINE((#{p1},#{p2}))");solids.append(s.add(f"IFCSWEPTDISKSOLID(#{curve},{_real(max(diameter/2,1e-6))},$,$,$)"))
     if not solids:return _box_shape(s,ctx,max(diameter,1e-3),max(diameter,1e-3),max(diameter,1e-3))
     rep=s.add(f"IFCSHAPEREPRESENTATION(#{ctx},'Body','SweptSolid',("+','.join(f'#{solid}' for solid in solids)+"))");return s.add(f"IFCPRODUCTDEFINITIONSHAPE($,$,(#{rep}))")
 
@@ -71,7 +86,7 @@ def _ifc_value(v):
     if v is None:return '$'
     if isinstance(v,bool):return f"IFCBOOLEAN({'.T.' if v else '.F.'})"
     if isinstance(v,int):return f"IFCINTEGER({v})"
-    if isinstance(v,float):return f"IFCREAL({v:.9g})"
+    if isinstance(v,float):return f"IFCREAL({_real(v)})"
     return f"IFCLABEL({_s(str(v))})"
 def _attach_pset(s:_Step,owner:int,product:int,seed:str,props:dict,name='CompatibilizaBIM'):
     clean={str(k):v for k,v in props.items() if isinstance(v,(str,int,float,bool)) or v is None}
@@ -85,7 +100,7 @@ def _attach_qto(s:_Step,owner:int,product:int,seed:str,quantities:dict[str,tuple
         if value is None or not math.isfinite(float(value)):continue
         entity={'length':'IFCQUANTITYLENGTH','area':'IFCQUANTITYAREA','volume':'IFCQUANTITYVOLUME','count':'IFCQUANTITYCOUNT'}.get(kind)
         if not entity:continue
-        rows.append(s.add(f"{entity}({_s(name)},$,$,{float(value):.9g},$)"))
+        rows.append(s.add(f"{entity}({_s(name)},$,$,{_real(float(value))},$)"))
     if not rows:return
     q=s.add(f"IFCELEMENTQUANTITY('{_guid(seed+':qto')}',#{owner},'BaseQuantities',$,$,("+','.join(f'#{r}' for r in rows)+"))")
     s.add(f"IFCRELDEFINESBYPROPERTIES('{_guid(seed+':qto-rel')}',#{owner},$,$,(#{product}),#{q})")
@@ -130,7 +145,7 @@ class IFCBridge:
         b=project.buildings[0] if project.buildings else None; baxis=_axis(s,0,0,0); bplace=s.add(f"IFCLOCALPLACEMENT(#{site_place},#{baxis})"); building=s.add(f"IFCBUILDING('{_guid(b.id if b else project.id+'building')}',#{owner},{_s(b.name if b else 'Building')},$,$,#{bplace},$,$,.ELEMENT.,$,$,$)"); s.add(f"IFCRELAGGREGATES('{_guid(project.id+'building-rel')}',#{owner},$,$,#{site},(#{building}))")
         storeys={}
         for st in project.storeys:
-            sax=_axis(s,0,0,st.elevation); spl=s.add(f"IFCLOCALPLACEMENT(#{bplace},#{sax})"); ref=s.add(f"IFCBUILDINGSTOREY('{_guid(st.id)}',#{owner},{_s(st.name)},$,$,#{spl},$,$,.ELEMENT.,{st.elevation:.9g})"); s.add(f"IFCRELAGGREGATES('{_guid(st.id+'-rel')}',#{owner},$,$,#{building},(#{ref}))"); storeys[st.id]=ref
+            sax=_axis(s,0,0,st.elevation); spl=s.add(f"IFCLOCALPLACEMENT(#{bplace},#{sax})"); ref=s.add(f"IFCBUILDINGSTOREY('{_guid(st.id)}',#{owner},{_s(st.name)},$,$,#{spl},$,$,.ELEMENT.,{_real(st.elevation)})"); s.add(f"IFCRELAGGREGATES('{_guid(st.id+'-rel')}',#{owner},$,$,#{building},(#{ref}))"); storeys[st.id]=ref
         if not storeys:
             sax=_axis(s,0,0,0); spl=s.add(f"IFCLOCALPLACEMENT(#{bplace},#{sax})"); ref=s.add(f"IFCBUILDINGSTOREY('{_guid(project.id+'storey')}',#{owner},'Storey',$,$,#{spl},$,$,.ELEMENT.,0.)"); s.add(f"IFCRELAGGREGATES('{_guid(project.id+'storey-rel')}',#{owner},$,$,#{building},(#{ref}))"); storeys[None]=ref
         contained={v:[] for v in storeys.values()}; first=next(iter(storeys.values()))
@@ -153,8 +168,8 @@ class IFCBridge:
                 xs=[p.x for p in e.boundary];ys=[p.y for p in e.boundary];z=min(p.z for p in e.boundary);ax=_axis(s,min(xs),min(ys),z,math.radians(e.direction_deg));lp=s.add(f"IFCLOCALPLACEMENT($,#{ax})");shape=_box_shape(s,ctx,max(xs)-min(xs),max(ys)-min(ys),e.height);ent=s.add(f"IFCSTAIR('{_guid(e.id)}',#{owner},{_s(e.name or e.id)},$,$,#{lp},#{shape},$,.STRAIGHT_RUN_STAIR.)");quant={'Width':('length',e.width),'Height':('length',e.height),'RiserCount':('count',e.riser_count)}
             elif isinstance(e,(Door,Window)):
                 ax=_axis(s,e.position.x,e.position.y,e.position.z,math.radians(e.rotation_deg)); lp=s.add(f"IFCLOCALPLACEMENT($,#{ax})"); shape=_box_shape(s,ctx,e.width,float(e.properties.get('depth',.12) or .12),e.height)
-                if isinstance(e,Door): ent=s.add(f"IFCDOOR('{_guid(e.id)}',#{owner},{_s(e.name or e.id)},$,$,#{lp},#{shape},$,{e.height:.9g},{e.width:.9g},.DOOR.,.NOTDEFINED.,$)")
-                else: ent=s.add(f"IFCWINDOW('{_guid(e.id)}',#{owner},{_s(e.name or e.id)},$,$,#{lp},#{shape},$,{e.height:.9g},{e.width:.9g},.WINDOW.,.NOTDEFINED.,$)")
+                if isinstance(e,Door): ent=s.add(f"IFCDOOR('{_guid(e.id)}',#{owner},{_s(e.name or e.id)},$,$,#{lp},#{shape},$,{_real(e.height)},{_real(e.width)},.DOOR.,.NOTDEFINED.,$)")
+                else: ent=s.add(f"IFCWINDOW('{_guid(e.id)}',#{owner},{_s(e.name or e.id)},$,$,#{lp},#{shape},$,{_real(e.height)},{_real(e.width)},.WINDOW.,.NOTDEFINED.,$)")
                 quant={'Width':('length',e.width),'Height':('length',e.height)}
             elif isinstance(e,Pipe):
                 pipe_parts=[]

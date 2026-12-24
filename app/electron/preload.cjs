@@ -9,7 +9,10 @@ const trustedApp =
   (Boolean(devOrigin) && locationInfo.origin === devOrigin);
 if (trustedApp) {
   contextBridge.exposeInMainWorld('engineeringStorage', {
+    putIfc: data => ipcRenderer.sendSync('ifc:put',data),
+    readIfc: id => ipcRenderer.sendSync('ifc:read',id),
     loadSync: () => ipcRenderer.sendSync('engineering-db:load-sync'),
+    saveBytesSync: bytes => ipcRenderer.sendSync('engineering-db:save-sync',bytes),
     saveSync: (base64) => ipcRenderer.sendSync('engineering-db:save-sync', base64),
     path: () => ipcRenderer.invoke('engineering-db:path'),
     backup: {
@@ -27,7 +30,7 @@ if (trustedApp) {
       openStudio: (workspacePath) => ipcRenderer.invoke('cbim:open-studio', workspacePath),
       listWorkspaces: () => ipcRenderer.invoke('cbim:list-workspaces'),
       jobs: () => ipcRenderer.invoke('cbim:conversion-jobs'),
-      cancel: () => ipcRenderer.invoke('bim:cancel'),
+      cancel: id => ipcRenderer.invoke('bim:cancel',id),
       onProgress: (callback) => {
         const listener = (_event, value) => callback(value);
         ipcRenderer.on('bim:progress', listener);

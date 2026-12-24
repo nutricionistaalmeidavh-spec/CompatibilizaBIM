@@ -26,7 +26,7 @@ function writeDurable(file, bytes) {
   try { fs.writeFileSync(fd, bytes); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
 }
 function atomicSaveSqlite(file, base64, { beforeReplace } = {}) {
-  const bytes = decodeSqlite(base64);
+  const bytes = base64 instanceof Uint8Array ? validateSqlite(Buffer.from(base64)) : decodeSqlite(base64);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const suffix = '.' + process.pid + '-' + randomBytes(6).toString('hex') + '.tmp';
   const tmp = file + suffix;

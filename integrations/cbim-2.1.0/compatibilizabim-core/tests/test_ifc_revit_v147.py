@@ -48,4 +48,7 @@ def test_legacy_ifc_exports_distribution_system_assignment_for_mep(tmp_path):
     text=IFCBridge('legacy').export(CBIMProject(name='P',systems=[s],elements=[p]),tmp_path/'system.ifc').read_text()
     assert 'IFCDISTRIBUTIONSYSTEM(' in text
     assert 'IFCRELASSIGNSTOGROUP(' in text
-    assert "'Água fria'" in text
+    assert 'Água fria'.encode('utf-16-be').hex().upper() in text
+    import pytest
+    ifc = pytest.importorskip('ifcopenshell').open(str(tmp_path/'system.ifc'))
+    assert ifc.by_type('IfcDistributionSystem')[0].Name == 'Água fria'
