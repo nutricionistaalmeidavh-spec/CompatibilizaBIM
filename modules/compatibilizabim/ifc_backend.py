@@ -6,6 +6,55 @@ from typing import Any, Sequence
 from .preflight import BoundingBox
 
 
+
+def _straight_axis(product: Any, scale: float) -> list[list[float]] | None:
+    """World-space endpoints in metres. Never infer a centreline from mesh bounds."""
+    if not scale or not getattr(product, "Representation", None):
+        return None
+    import math
+    from ifcopenshell.util.placement import get_axis2placement, get_local_placement
+
+    try:
+        if product.ObjectPlacement and not product.ObjectPlacement.is_a("IfcLocalPlacement"):
+            return None
+        transform = get_local_placement(product.ObjectPlacement)
+        reps = product.Representation.Representations
+        axes = [r for r in reps if (r.RepresentationIdentifier or "").lower() == "axis"]
+        if axes:
+            if len(axes) != 1 or len(axes[0].Items) != 1:
+                return None
+            line = axes[0].Items[0]
+            if line.is_a("IfcPolyline"):
+                points = [p.Coordinates for p in line.Points]
+            elif line.is_a("IfcIndexedPolyCurve") and not line.Segments:
+                points = line.Points.CoordList
+            else:
+                return None
+            if len(points) != 2:
+                return None
+            local = [(*p, 0.) if len(p) == 2 else p for p in points]
+        else:
+            bodies = [r for r in reps if r.RepresentationIdentifier == "Body"]
+            if len(bodies) != 1 or len(bodies[0].Items) != 1:
+                return None
+            solid = bodies[0].Items[0]
+            if not solid.is_a("IfcExtrudedAreaSolid") or not solid.SweptArea.is_a("IfcCircleProfileDef"):
+                return None
+            if solid.Position:
+                transform = transform @ get_axis2placement(solid.Position)
+            profile = solid.SweptArea.Position
+            start = (*profile.Location.Coordinates, 0.) if profile else (0., 0., 0.)
+            direction = solid.ExtrudedDirection.DirectionRatios
+            factor = solid.Depth / math.hypot(*direction)
+            local = [start, tuple(x + d * factor for x, d in zip(start, direction, strict=True))]
+        ends = [((transform @ [*p, 1.])[:3] * scale).tolist() for p in local]
+        if all(math.isfinite(x) for p in ends for x in p) and math.dist(*ends) > 1e-8:
+            return ends
+    except (ValueError, TypeError, AttributeError, ArithmeticError, RuntimeError):
+        return None
+    return None
+
+
 class IfcOpenShellUnavailable(RuntimeError):
     """Raised when the optional native IFC dependency is not installed."""
 
@@ -119,6 +168,7 @@ class IfcOpenShellBackend:
         settings.set("use-world-coords", True)
         iterator = geom.iterator(settings, model, num_threads=1)
         meshes: list[dict[str, Any]] = []
+        scale = self._load_unit().calculate_unit_scale(model) if hasattr(model, "schema") else 0
 
         if not iterator.initialize():
             return meshes
@@ -159,6 +209,7 @@ class IfcOpenShellBackend:
                         "discipline": discipline,
                         "source_file": path.name,
                         "storey": next((rel.RelatingStructure.Name for rel in getattr(product, "ContainedInStructure", ()) if rel.RelatingStructure and rel.RelatingStructure.is_a("IfcBuildingStorey")), None),
+                        "axis": _straight_axis(product, scale),
                         "vertices": verts,
                         "triangles": faces,
                     }

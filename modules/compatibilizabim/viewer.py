@@ -19,6 +19,7 @@ class MeshElement:
     vertices: tuple[float, ...]
     triangles: tuple[int, ...]
     storey: str | None = None
+    axis: list[list[float]] | None = None
 
     @property
     def bounds(self) -> BoundingBox:
@@ -99,6 +100,7 @@ class ViewerEngine:
                         ifc_class=str(item.get("ifc_class") or "IfcProduct"),
                         name=item.get("name"),
                         storey=item.get("storey"),
+                        axis=item.get("axis"),
                         discipline=str(item.get("discipline") or discipline),
                         source_file=str(item.get("source_file") or path.name),
                         vertices=tuple(float(v) for v in item.get("vertices", ())),
@@ -129,6 +131,8 @@ def viewer_manifest(session: ViewerSession) -> dict[str, Any]:
                 "name": element.name,
                 "discipline": element.discipline,
                 "storey": element.storey,
+                "axis": [[round(x - base, 6) for x, base in zip(p, session.origin, strict=True)]
+                         for p in element.axis] if element.axis else None,
                 "source_file": element.source_file,
                 "vertices": relative,
                 "triangles": list(element.triangles),

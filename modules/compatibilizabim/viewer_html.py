@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from .viewer_ruler import RULER
 from .viewer import ViewerSession, viewer_manifest
 
 
@@ -14,7 +15,7 @@ def write_viewer_manifest_html(path: Path, manifest: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     payload = json.dumps(manifest, ensure_ascii=False, separators=(",", ":"))
     payload = payload.replace("&", "\\u0026").replace("<", "\\u003c").replace(">", "\\u003e")
-    path.write_text(_HTML.replace("__SESSION_JSON__", payload), encoding="utf-8")
+    path.write_text(_HTML.replace("__RULER__", RULER).replace("__SESSION_JSON__", payload), encoding="utf-8")
 
 
 _HTML = r'''<!doctype html>
@@ -38,6 +39,9 @@ body.framed #tools{display:block}
 select,#query{width:100%;box-sizing:border-box;padding:6px;margin:3px 0;background:#20262e;color:white;border:1px solid #465264;border-radius:5px}
 #info,.row{overflow-wrap:anywhere}
 #app{grid-template-rows:minmax(0,1fr)}
+#dimension{position:absolute;inset:0;pointer-events:none;width:100%;height:100%}
+#ruler{position:absolute;top:10px;left:10px;max-width:min(290px,calc(100% - 125px));background:#171b21ec;border-radius:8px;padding:4px;overflow-wrap:anywhere;font-size:13px}
+#ruler button{width:auto;margin:2px}#reading:not(:empty){display:block;padding:6px;color:#ffdf5c}
 </style>
 </head>
 <body>
@@ -53,7 +57,13 @@ select,#query{width:100%;box-sizing:border-box;padding:6px;margin:3px 0;backgrou
 <label>Corte Z<input id="clip" type="range" value="100"></label>
 <p class="muted" id="info"></p><div class="toolbar"><button id="prev">Anterior</button><button id="next">Próxima</button></div><span id="count"></span>
 <div id="elements"></div></div>
-</aside><main class="stage"><button id="tools">Painel 3D</button><canvas id="viewer-canvas"></canvas><div id="status">Arraste para orbitar · Shift+arraste para pan · roda para zoom</div></main></div>
+</aside><main class="stage"><button id="tools">Painel 3D</button><canvas id="viewer-canvas"></canvas><svg id="dimension" aria-hidden="true"></svg>
+<div id="ruler"><select id="measureMode" aria-label="Modo de medição">
+<option value="">Medir em 3D</option><option value="point">Ponto a ponto</option>
+<option value="face">Face a face</option><option value="axis">Eixo a eixo</option>
+<option value="min">Distância mínima</option></select>
+<button hidden id="usePair">Medir seleção</button><button hidden id="resetRuler">Limpar</button>
+<output id="reading" aria-live="polite"></output></div><div id="status">Arraste para orbitar · Shift+arraste para pan · roda para zoom</div></main></div>
 <script id="session-data" type="application/json">__SESSION_JSON__</script>
 <script>
 (()=>{
@@ -90,7 +100,7 @@ function resize(){const d=devicePixelRatio||1,w=Math.floor(canvas.clientWidth*d)
 function render(){resize();
 const ratio=Number(get('clip').value)/100;
 gl.uniform1f(gl.getUniformLocation(prog,'cut'),ratio===1?65504:data.bounds.minimum[2]*(1-ratio)+data.bounds.maximum[2]*ratio);
-gl.clearColor(.06,.075,.09,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.enable(gl.DEPTH_TEST);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);const mvp=mul(perspective(Math.PI/4,canvas.width/canvas.height,.01,Math.max(100000,dist*100)),lookAt(eye(),target,[0,0,1]));gl.uniformMatrix4fv(locM,false,new Float32Array(mvp));for(const o of objs){if(hiddenIds.has(o.e.global_id)||(isolated&&!isolated.has(o.e.global_id)))continue;if(!o.visible&&!selected.has(o.e.global_id))continue;gl.bindBuffer(gl.ARRAY_BUFFER,o.vb);gl.enableVertexAttribArray(locP);gl.vertexAttribPointer(locP,3,gl.FLOAT,false,0,0);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,o.ib);const state=stateByGuid[o.e.global_id],c=selected.has(o.e.global_id)?[1,.28,.14]:(statusColors[state]||classColors[o.e.ifc_class]||colors[o.e.discipline]||colors.Unknown);gl.uniform4f(locC,c[0],c[1],c[2],selected.has(o.e.global_id)?1:opacity);gl.drawElements(gl.TRIANGLES,o.count,o.indexType,0)}}
+gl.clearColor(.06,.075,.09,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.enable(gl.DEPTH_TEST);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);const mvp=mul(perspective(Math.PI/4,canvas.width/canvas.height,.01,Math.max(100000,dist*100)),lookAt(eye(),target,[0,0,1]));drawDimension(mvp);gl.uniformMatrix4fv(locM,false,new Float32Array(mvp));for(const o of objs){if(!visibleMesh(o))continue;gl.bindBuffer(gl.ARRAY_BUFFER,o.vb);gl.enableVertexAttribArray(locP);gl.vertexAttribPointer(locP,3,gl.FLOAT,false,0,0);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,o.ib);const state=stateByGuid[o.e.global_id],c=selected.has(o.e.global_id)?[1,.28,.14]:(statusColors[state]||classColors[o.e.ifc_class]||colors[o.e.discipline]||colors.Unknown);gl.uniform4f(locC,c[0],c[1],c[2],selected.has(o.e.global_id)?1:opacity);gl.drawElements(gl.TRIANGLES,o.count,o.indexType,0)}}
 function focusBounds(b){target=[(b.minimum[0]+b.maximum[0])/2,(b.minimum[1]+b.maximum[1])/2,(b.minimum[2]+b.maximum[2])/2];dist=Math.max(2,diag(b)*2);render()}
 function selectGuid(g){selected=new Set([g]);const o=objs.find(x=>x.e.global_id===g);if(o)focusBounds(o.e.bounds);refreshSelected()}
 function focusClash(c){selected=new Set([c.a_global_id,c.b_global_id]);target=c.point.slice();const matches=objs.filter(x=>selected.has(x.e.global_id));if(matches.length){const mins=[Infinity,Infinity,Infinity],maxs=[-Infinity,-Infinity,-Infinity];for(const o of matches){for(let i=0;i<3;i++){mins[i]=Math.min(mins[i],o.e.bounds.minimum[i]);maxs[i]=Math.max(maxs[i],o.e.bounds.maximum[i])}}dist=Math.max(2,diag({minimum:mins,maximum:maxs})*2)}render();refreshSelected()}
@@ -116,6 +126,7 @@ const clashes=document.getElementById('clashes');data.clashes.forEach((c,i)=>{co
 const get=id=>document.getElementById(id);
 const hiddenIds=new Set();
 let isolated=null, page=0;
+__RULER__
 get('tools').onclick=()=>{document.body.classList.toggle('cbim-embedded');render()};
 get('hide').onclick=()=>{for(const id of selected)hiddenIds.add(id);render()};
 get('only').onclick=()=>{if(selected.size)isolated=new Set(selected);render()};
@@ -154,9 +165,7 @@ function list(){
 }
 function inspect(){
  const items=data.elements.filter(e=>selected.has(e.global_id));
- const center=e=>e.bounds.minimum.map((v,i)=>(v+e.bounds.maximum[i])/2);
  const info=items.slice(0,2).map(e=>[e.source_file,e.storey,e.ifc_class,e.global_id,e.bounds.maximum.map((v,i)=>(v-e.bounds.minimum[i]).toFixed(3)).join(' × ')+' m (envoltória)'].filter(Boolean).join(' · '));
- if(items.length===2)info.push('Entre centros das envoltórias: '+Math.hypot(...center(items[0]).map((v,i)=>v-center(items[1])[i])).toFixed(3)+' m');
  get('info').textContent=items.length+' selecionado(s) '+info.join(' / ');
 }
 for(const k of [...filters,'query'])get(k).oninput=()=>{page=0;list()};

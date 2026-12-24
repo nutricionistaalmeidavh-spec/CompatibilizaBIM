@@ -73,7 +73,17 @@ const report = {
     assert.match(await page.innerText('#count'),/^81–/);
     await page.check('#multi');
     for(const i of [0,1])await page.locator('#elements button').nth(i).click();
-    assert.match(await page.innerText('#info'),/Entre centros das envoltórias/);
+    assert.match(await page.innerText('#info'),/2 selecionado/);
+    await page.selectOption('#measureMode','min');
+    await page.click('#usePair');
+    assert.match(await page.innerText('#reading'),/mm · malhas completas/);
+    assert.equal(await page.locator('#dimension line').count(),1);
+    await page.click('#resetRuler');
+    assert.equal(await page.locator('#dimension line').count(),0);
+    await page.selectOption('#measureMode','axis');
+    await page.click('#usePair');
+    assert.match(await page.innerText('#reading'),/Eixo reto IFC indisponível|mm · segmentos IFC/);
+    await page.selectOption('#measureMode','');
     for(const id of ['only','hide','restore'])await page.click('#'+id);
     await page.locator('#clip').press('ArrowLeft');
     assert.equal(await page.evaluate(()=>document.querySelector('canvas').getContext('webgl').getError()),0);
