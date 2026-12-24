@@ -41,7 +41,7 @@ jobs:
           PYTHONPATH: modules
         run: |
           python -m pip install -r modules/compatibilizabim-requirements.txt
-          python -m pytest -q modules/compatibilizabim/tests/test_native_coordination.py
+          python -m pytest -q modules/compatibilizabim/tests/test_native_coordination.py modules/compatibilizabim/tests/test_solid_clash.py
       - name: P2 operational regressions (4D, 5D and measured deltas)
         env:
           PYTHONPATH: modules
