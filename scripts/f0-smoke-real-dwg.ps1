@@ -38,6 +38,8 @@ foreach($case in $cases) {
   }
   $ifcs=@(Get-ChildItem -LiteralPath $out -Filter '*.ifc' -File)
   if (-not $ifcs.Count) {throw "Arquivo IFC não encontrado: $($case.name)"}
+  $header=(Get-Content -LiteralPath $ifcs[0].FullName -TotalCount 6) -join ' '
+  if ($header -notmatch 'IfcOpenShell') {throw "IFC não foi gravado pelo IfcOpenShell: $($case.name)"}
   $summary+=@{sample=$case.name;provider=$report.provider;coverage=$report.import_coverage;
     confidence=$report.mean_confidence;reviewPending=$report.review_pending_count;
     ifcExported=$report.ifc_exported;ifcSanity=$report.ifc_sanity_passed;passed=$report.passed;
