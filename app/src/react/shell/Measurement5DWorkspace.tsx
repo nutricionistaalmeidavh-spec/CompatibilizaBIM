@@ -181,6 +181,17 @@ export function Measurement5DWorkspace({projectId,batches,activities,quantities,
        <div><span>Medido aprovado precificado</span><strong>{money(financial.total_measured)}</strong></div>
        <div><span>Saldo orçamentário</span><strong>{money(financial.remaining_budget)}</strong></div>
      </div>{Number(financial.unmatched_line_count)>0&&<p className="cbim-5d-unmatched">{financial.unmatched_line_count} linha(s) não precificada(s), excluídas do total. Corrija as composições antes de interpretar o resultado.</p>}
+       {financial.invalid_periods?.length>0&&<p className="cbim-5d-unmatched">Comparação mensal indisponível. Confira os períodos fora do formato AAAA-MM — {financial.invalid_periods.join(', ')}.</p>}
+       {financial.unscheduled_budget>0&&<p className="cbim-5d-unmatched">{money(financial.unscheduled_budget)} do orçamento sem composição vinculada ao cronograma. O previsto é parcial.</p>}
+       {financial.period_comparison?.length>0&&<details open>
+         <summary>Previsto × medido acumulado por mês</summary>
+         <p>O previsto distribui o custo de cada composição entre atividades pelo número de elementos, com peso mínimo de um. O medido inclui todos os lotes aprovados precificados.</p>
+         <div style={{overflow:'auto',maxHeight:320}}><table>
+           <thead><tr><th>Mês</th><th>Previsto</th><th>Medido</th><th>Medido − previsto</th></tr></thead>
+           <tbody>{financial.period_comparison.map((r:any)=><tr key={r.period}><td>{r.period}</td><td>{money(r.planned_cumulative)}</td><td>{money(r.measured_cumulative)}</td><td>{money(r.variance)}</td></tr>)}</tbody>
+         </table></div>
+       </details>}
+       {financial.unmatched?.length>0&&<details><summary>Ver pendências de preço</summary>{financial.unmatched.map((r:any,i:number)=><p key={i}>{r.batch_id} · {r.global_id} · {r.quantity_name} ({r.unit}) · {r.reason} {r.candidate_compositions.join(', ')}</p>)}</details>}
        <p className="cbim-5d-empty">Não são lançados valores pagos ou receitas neste confronto; a medição aprovada não comprova pagamento.</p></>}
    </section>
    {notice&&<p role="status" className="cbim-5d-notice">{notice}</p>}

@@ -300,9 +300,16 @@ class P2Service:
             # Preserve originating IFC GUIDs, statuses and comments through the existing IssueStore.
             for index,row in enumerate(rows):
                 a,b=list(row.get('origens') or ['modelo-a.ifc','modelo-b.ifc'])[:2]
-                report={'file_a':a,'file_b':b,'clashes':[{
+                disciplines = row.get('disciplinas') or [None, None]
+                mode = row.get('modo') or 'intersection'
+                rule = {'intersection':'Interseção', 'collision':'Colisão', 'clearance':'Afastamento'}.get(mode, mode)
+                for field, label in [('tolerancia','tolerância'), ('afastamento','mínimo')]:
+                    if row.get(field) is not None and (field == 'tolerancia' or mode == 'clearance'):
+                        rule += f" · {label} {float(row[field])*1000:g} mm"
+                evidence = json.dumps([row.get('modelos') or [a,b], row.get('fingerprint'), rule])
+                report={'file_a':a,'file_b':b,'discipline_a':disciplines[0],'discipline_b':disciplines[1],'clashes':[{
                   'rule_id':row.get('modo','intersection'),
-                  'rule_name':'Compatibilização BIM','severity':row.get('severidade','high'),
+                  'rule_name':rule,'evidence':evidence,'severity':row.get('severidade') or row.get('gravidade') or 'high',
                   'a_global_id':row.get('aGlobalId',''),'b_global_id':row.get('bGlobalId',''),
                   'a_ifc_class':row.get('aClasse',''),'b_ifc_class':row.get('bClasse',''),
                   'a_name':row.get('aNome'),'b_name':row.get('bNome'),

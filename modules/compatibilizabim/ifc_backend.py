@@ -158,6 +158,7 @@ class IfcOpenShellBackend:
                         "name": name,
                         "discipline": discipline,
                         "source_file": path.name,
+                        "storey": next((rel.RelatingStructure.Name for rel in getattr(product, "ContainedInStructure", ()) if rel.RelatingStructure and rel.RelatingStructure.is_a("IfcBuildingStorey")), None),
                         "vertices": verts,
                         "triangles": faces,
                     }

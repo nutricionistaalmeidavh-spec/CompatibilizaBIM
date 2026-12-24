@@ -30,6 +30,6 @@ test('P2 native renderer keeps actual IfcOpenShell meshes in a trusted bridge; n
  assert.match(py,/cbim-viewer-focus/);
  assert.match(py,/focusBounds/);
  assert.match(ipc,/bim:render-inline-viewer-base64/);
- assert.match(ipc,/--max-elements','2500/);
+ assert.match(ipc,/--max-elements','10000/);
  assert.match(pre,/renderInlineViewer/);
 });

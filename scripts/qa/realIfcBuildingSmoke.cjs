@@ -69,6 +69,16 @@ const report = {
     await page.screenshot({path:path.join(artifacts,'01-duplex-real-ifc-webgl.png'),fullPage:true});
     report.screenshots.push('01-duplex-real-ifc-webgl.png');
     report.webgl=webgl;
+    await page.click('#next');
+    assert.match(await page.innerText('#count'),/^81–/);
+    await page.check('#multi');
+    for(const i of [0,1])await page.locator('#elements button').nth(i).click();
+    assert.match(await page.innerText('#info'),/Entre centros das envoltórias/);
+    for(const id of ['only','hide','restore'])await page.click('#'+id);
+    await page.locator('#clip').press('ArrowLeft');
+    assert.equal(await page.evaluate(()=>document.querySelector('canvas').getContext('webgl').getError()),0);
+    await page.fill('#query','__no_such_guid__');
+    assert.equal(await page.innerText('#count'),'Nenhum elemento');
 
     // React Studio with the actual IFC HTML displayed in the sandboxed iframe.
     // Only the unavailable native Electron preload is stubbed, not the 3D geometry.
@@ -76,7 +86,7 @@ const report = {
       Object.defineProperty(window,'studioNavigation',{configurable:true,value:{
         renderStudioIfc:async()=>({
           ready:true,viewerToken:'qa-only-read-token',sourceFile:'Duplex.ifc',
-          source:'ifcopenshell_real',maxElementsPerFile:2500,guidsById:{}
+          source:'ifcopenshell_real',maxElementsPerFile:10000,guidsById:{}
         })
       }});
     });

@@ -50,7 +50,7 @@ export async function federarModelos(modelos,config={},services={}){
      const fingerprint=JSON.stringify(['coord-v3',engine,revision(a),revision(b),
        mode.modo,mode.tolerancia,mode.afastamento,raw.ponto??raw.point??null,
        raw.distanciaM??raw.depth_m??null,raw.rule_id??null]);
-     clashes.push({...raw,chave,fingerprint,modelos:[a.id,b.id],origens:[a.arquivo_nome||a.nome,b.arquivo_nome||b.nome],modo:mode.modo,proveniencia:engine});
+     clashes.push({...raw,chave,fingerprint,disciplinas:[a.disciplina,b.disciplina],tolerancia:mode.tolerancia,afastamento:mode.afastamento,modelos:[a.id,b.id],origens:[a.arquivo_nome||a.nome,b.arquivo_nome||b.nome],modo:mode.modo,proveniencia:engine});
    }
  }
  return {modelos:modelos.map(m=>({id:m.id,hash:m.arquivo_hash||null,disciplina:m.disciplina,nome:m.nome})),modo:mode.modo,tolerancia:mode.tolerancia,afastamento:mode.afastamento,formato:formats[0],motor:engine,pairs,conflitos:clashes,geradoEm:new Date().toISOString()};

@@ -119,3 +119,37 @@ def test_p4_qto_guid_filter_is_not_limited_by_first_800_rows(tmp_path):
     assert output['revision_sha256']['HID.ifc']=='a'*64
     with pytest.raises(ValueError,match='GUID'):
         svc.execute('quantity_records',{'globalId':''})
+
+
+def test_bcf_preserves_federated_pairs_and_clearance_rule(tmp_path):
+    import base64, io, zipfile
+    from xml.etree import ElementTree as ET
+    row = dict(aGlobalId='0123456789012345678901', bGlobalId='1234567890123456789012',
+               disciplinas=['Hidráulica','Estrutura'], modo='clearance', distanciaM=.02,
+               afastamento=.05, tolerancia=.002, ponto=[1,2,3])
+    issues = [dict(row, origens=[name,'EST.ifc']) for name in ['H1.ifc','H2.ifc','H1.ifc']]
+    result = P2Service(tmp_path).execute('bcf',dict(projectId='A',author='Coordenação',issues=issues))
+    assert result['issue_count'] == 2
+    with zipfile.ZipFile(io.BytesIO(base64.b64decode(result['base64']))) as archive:
+        topics = [ET.fromstring(archive.read(n)).find('Topic') for n in archive.namelist() if n.endswith('/markup.bcf')]
+        assert len({t.get('Guid') for t in topics}) == 2
+        for topic in topics:
+            assert 'mínimo 50 mm' in topic.findtext('Description')
+            assert 'Distância: 20.0 mm' in topic.findtext('Description')
+            assert 'Hidráulica' in [e.text for e in topic.findall('Labels/Label')]
+
+
+def test_finance_includes_unmeasured_months_and_unlinked_costs(tmp_path):
+    svc = P2Service(tmp_path)
+    svc.put_fixture_quantities(quantity_fixture())
+    svc.execute('pricebook',{'book':catalog()})
+    svc.execute('budget',{})
+    assert svc.execute('finance',{})['unscheduled_budget'] == 55
+    svc.execute('activity',dict(activity_id='A',name='Rede',start_date='2026-12-01',
+                                end_date='2027-02-28',composition_code='123'))
+    report = svc.execute('finance',{})
+    assert report['unscheduled_budget'] == 0
+    curve = report['period_comparison']
+    assert [r['period'] for r in curve] == ['2026-12','2027-01','2027-02']
+    assert curve[-1]['variance'] == -55
+    assert all(r['measured_cumulative']==0 for r in curve)

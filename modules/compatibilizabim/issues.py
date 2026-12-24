@@ -159,8 +159,8 @@ class IssueService:
                     source_rule_name=rule_name,
                     severity=str(row.get("severity") or "high"),
                     status="open",
-                    discipline_a=discipline_a,
-                    discipline_b=discipline_b,
+                    discipline_a=payload.get("discipline_a") or discipline_a,
+                    discipline_b=payload.get("discipline_b") or discipline_b,
                     file_a=file_a,
                     file_b=file_b,
                     a_global_id=str(row.get("a_global_id") or ""),
@@ -300,6 +300,8 @@ def _source_key(project_id: str, row: dict[str, Any]) -> str:
             ]
         )
     seed = f"{project_id.strip()}|{row.get('rule_id') or ''}|{pair}"
+    if row.get("evidence"):
+        seed += "|" + str(row["evidence"])
     return hashlib.sha256(seed.encode("utf-8")).hexdigest()
 
 

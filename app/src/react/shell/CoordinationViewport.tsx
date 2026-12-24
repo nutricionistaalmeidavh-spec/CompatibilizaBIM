@@ -80,7 +80,7 @@ export function CoordinationViewport({models,projectId,latest,selectedIssue,onVi
    </div>
    {error&&<p role="alert" className="cbim-react-error">{error}</p>}
    <footer className="cbim-coordination-viewport-footer">
-      <span>{format==='ifc'?(native?'Malhas reais extraídas; até 2.500 elementos por IFC.':'Processamento IFC disponível somente no desktop.'):`${drawable} envelopes geométricos válidos · ${missing} sem geometria`}</span>
+      <span>{format==='ifc'?(native?'Malhas reais extraídas; até 10.000 elementos por IFC.':'Processamento IFC disponível somente no desktop.'):`${drawable} envelopes geométricos válidos · ${missing} sem geometria`}</span>
       <button type="button" disabled={!hasPreview} onClick={()=>focus([])}>Enquadrar tudo</button>
    </footer>
    <div className="cbim-coordination-models" aria-label="Modelos do estudo">

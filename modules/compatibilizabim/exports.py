@@ -256,9 +256,10 @@ def _markup_xml(
         ET.SubElement(topic, "DueDate").text = _xml_datetime(issue.due_date)
     if issue.assignee:
         ET.SubElement(topic, "AssignedTo").text = issue.assignee
+    metric = "Distância" if issue.source_rule_id == "clearance" else "Profundidade"
     description = (
         f"Regra: {issue.source_rule_name}. Pavimento: {issue.storey or '-'}. "
-        f"Profundidade: {issue.depth_m * 1000.0:.1f} mm. "
+        f"{metric}: {issue.depth_m * 1000.0:.1f} mm. "
         f"Elementos: {issue.a_ifc_class} {issue.a_name or issue.a_global_id} x "
         f"{issue.b_ifc_class} {issue.b_name or issue.b_global_id}."
     )

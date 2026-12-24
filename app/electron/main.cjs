@@ -147,10 +147,10 @@ ipcMain.handle('bim:render-inline-viewer-base64', async (_event, files) => {
       sources.push(source);
     }
     const output=path.join(temp,'viewer.html');
-    await runBimPython(['-m','compatibilizabim.viewer_cli',...sources,'--out',output,'--max-elements','2500']);
+    await runBimPython(['-m','compatibilizabim.viewer_cli',...sources,'--out',output,'--max-elements','10000']);
     const stat=fs.statSync(output);
     if(stat.size>24*1024*1024)throw Error('Visualização IFC excedeu 24 MiB. Use um modelo reduzido ou o visualizador geométrico externo.');
-    return {html:fs.readFileSync(output,'utf8'),source:'ifcopenshell_real',maxElementsPerFile:2500};
+    return {html:fs.readFileSync(output,'utf8'),source:'ifcopenshell_real',maxElementsPerFile:10000};
   } finally {fs.rmSync(temp,{recursive:true,force:true});}
 });
 // Restricted to the verified Studio session; never expose file paths, arbitrary IPC,
@@ -170,7 +170,7 @@ ipcMain.handle('cbim:render-studio-ifc', async (event, ids) => {
   }
   const staged = path.join(desktop, '.studio-ifc-' + require('node:crypto').randomBytes(8).toString('hex') + '.html');
   try {
-    await runBimPython(['-m', 'compatibilizabim.viewer_cli', source.path, '--out', staged, '--max-elements', '2500']);
+    await runBimPython(['-m', 'compatibilizabim.viewer_cli', source.path, '--out', staged, '--max-elements', '10000']);
     const length = fs.statSync(staged).size;
     if (length > 24 * 1024 * 1024 || length < 200) {
       throw new Error('Malha IFC muito grande ou inválida para o Studio. Simplifique o IFC e tente novamente.');
@@ -179,7 +179,7 @@ ipcMain.handle('cbim:render-studio-ifc', async (event, ids) => {
     const guidsById = Object.fromEntries([...new Set(ids)].map(id => [id, cbimIfcGuid(id)]));
     return {ready: true, sourceFile: source.name, source:'ifcopenshell_real',
       viewerToken: studioViewerTokenForWindow(window),
-      maxElementsPerFile:2500, guidsById};
+      maxElementsPerFile:10000, guidsById};
   } finally {
     fs.rmSync(staged, {force: true});
   }
