@@ -187,8 +187,24 @@ class IfcOpenShellBackend:
         _, geom = self._load()
         settings = geom.settings()
         tree = geom.tree()
+        tree.meshes = {}
+        settings.set("use-world-coords", True)
         for model in models:
-            tree.add_file(model, settings)
+            # Clash queries need triangulations in the spatial index.
+            iterator = geom.iterator(settings, model, num_threads=1)
+            if not iterator.initialize():
+                raise ValueError("Modelo IFC sem geometria processável para compatibilização.")
+            count = 0
+            while True:
+                shape = iterator.get()
+                if shape.geometry.faces:
+                    tree.add_element(shape)
+                    tree.meshes[model.by_id(shape.id)] = (shape.geometry.verts, shape.geometry.faces)
+                    count += 1
+                if not iterator.next():
+                    break
+            if not count:
+                raise ValueError("Nenhuma malha IFC disponível para compatibilização.")
         return tree
 
     def find_clashes(
@@ -213,7 +229,60 @@ class IfcOpenShellBackend:
             )
         else:
             raise ValueError(f"Unsupported clash mode: {mode}")
-        return [self.normalize_native_clash(clash) for clash in clashes]
+        rows = [self.normalize_native_clash(clash) for clash in clashes]
+        if mode == "clearance":
+            return rows
+        # Coplanar intersections can escape the triangle crossing tests.
+        # Only recheck near-contact candidates, never infer a clash from bounds alone.
+        known = {(row["a_global_id"], row["b_global_id"]) for row in rows}
+        by_group = [{e.GlobalId: e for e in group if hasattr(e, "GlobalId")} for group in (group_a, group_b)]
+        candidates = tree.clash_clearance_many(group_a, group_b, clearance=1e-6, check_all=True)
+        for candidate in candidates:
+            row = self.normalize_native_clash(candidate)
+            key = (row["a_global_id"], row["b_global_id"])
+            if key in known or key[::-1] in known:
+                continue
+            meshes = [tree.meshes.get(by_id.get(guid)) for by_id, guid in zip(by_group, key)]
+            if not all(meshes):
+                continue
+            overlap = self._solid_overlap(*meshes)
+            if overlap is None:
+                continue
+            p1, p2, depth = overlap
+            if depth > (tolerance if mode == "intersection" else 0):
+                row.update(p1=p1, p2=p2, distance=depth, clash_type=mode)
+                rows.append(row)
+                known.add(key)
+        return rows
+
+    @staticmethod
+    def _solid_overlap(left, right):
+        import numpy as np
+        from manifold3d import Manifold, Mesh64, Error
+
+        solids = []
+        for vertices, faces in (left, right):
+            mesh = Mesh64(np.asarray(vertices, dtype=np.float64).reshape(-1, 3),
+                          np.asarray(faces, dtype=np.uint64).reshape(-1, 3))
+            solid = Manifold(mesh)
+            if solid.status() != Error.NoError:
+                return None
+            solids.append(solid)
+        common = solids[0] ^ solids[1]
+        if common.is_empty() or common.volume() <= 1e-12:
+            return None
+        points = np.asarray(common.to_mesh64().vert_properties)[:, :3]
+        # Minimum projected thickness along the faces of the overlap.
+        triangles = points[common.to_mesh64().tri_verts]
+        normals = np.cross(triangles[:, 1] - triangles[:, 0], triangles[:, 2] - triangles[:, 0])
+        lengths = np.linalg.norm(normals, axis=1)
+        normals = normals[lengths > 0] / lengths[lengths > 0, None]
+        if not len(normals):
+            return None
+        directions = np.unique(np.round(normals, 10), axis=0)
+        depth, axis = min(((float(np.ptp(points @ n)), n) for n in directions), key=lambda x: x[0])
+        center = points.mean(axis=0)
+        return (center - axis * depth / 2).tolist(), (center + axis * depth / 2).tolist(), depth
 
     @staticmethod
     def normalize_native_clash(clash: Any) -> dict[str, Any]:

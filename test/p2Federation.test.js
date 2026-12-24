@@ -36,3 +36,15 @@ test('F4 revision comparison distinguishes new/persistent/unobserved without cal
  assert.equal(diff.naoObservados.length,1);
  assert.match(diff.naoObservados[0].observacao,/não é resolução/i);
 });
+
+test('reopens conflicts on changed parameters and keeps the most recent decision',async()=>{
+ const models=[model('a',0),model('b',1)];
+ const services={analisarManifestos:async()=>[{aGlobalId:'A',bGlobalId:'B'}]};
+ const run=async config=>(await federarModelos(models,config,services)).conflitos;
+ const [original]=await run({});
+ const history=[{...original,status:'resolvido'},{...original,status:'ignorado'}];
+ assert.equal(reconciliarConflitos(await run({}),history)[0].status,'resolvido');
+ for(const config of [{tolerancia:.01},{afastamento:.1}]){
+   assert.equal(reconciliarConflitos(await run(config),history)[0].status,'aberto');
+ }
+});

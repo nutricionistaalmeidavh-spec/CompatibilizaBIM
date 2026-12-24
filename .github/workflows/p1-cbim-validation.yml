@@ -36,6 +36,12 @@ jobs:
         run: |
           python -m pytest -q integrations/cbim-2.1.0/compatibilizabim-core/tests
           python -m pytest -q integrations/cbim-2.1.0/cbim-sdk/python/tests
+      - name: Native IFC geometry and quantity regressions
+        env:
+          PYTHONPATH: modules
+        run: |
+          python -m pip install -r modules/compatibilizabim-requirements.txt
+          python -m pytest -q modules/compatibilizabim/tests/test_native_coordination.py
       - name: P2 operational regressions (4D, 5D and measured deltas)
         env:
           PYTHONPATH: modules

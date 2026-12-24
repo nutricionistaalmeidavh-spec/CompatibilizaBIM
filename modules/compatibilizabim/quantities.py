@@ -50,6 +50,36 @@ _KIND_META = {
 }
 
 
+def _quantity_factor(quantity, kind, power, length_scale):
+    if kind == "count":
+        return 1.0
+    dimension = "MASSUNIT" if kind == "weight" else kind.upper() + "UNIT"
+    unit = getattr(quantity, "Unit", None)
+    if unit is None and getattr(quantity, "file", None) is not None:
+        from ifcopenshell.util.unit import get_project_unit
+        unit = get_project_unit(quantity.file, dimension)
+    if unit is None:
+        return length_scale ** power
+
+    from ifcopenshell.util.unit import get_prefix_multiplier
+    factor = 1.0
+    for _ in range(16):
+        if unit.UnitType != dimension:
+            raise ValueError(f"Unidade incompatível com {dimension}")
+        if unit.is_a("IfcSIUnit"):
+            prefix = get_prefix_multiplier(unit.Prefix)
+            factor *= prefix / 1000 if kind == "weight" else prefix ** power
+            if math.isfinite(factor) and factor > 0:
+                return factor
+            break
+        if not unit.is_a("IfcConversionBasedUnit") or getattr(unit, "ConversionOffset", 0):
+            break
+        conversion = unit.ConversionFactor
+        factor *= float(conversion.ValueComponent.wrappedValue)
+        unit = conversion.UnitComponent
+    raise ValueError(f"Unidade IFC não suportada para {dimension}")
+
+
 def extract_element_quantities(
     element: Any,
     *,
@@ -81,8 +111,7 @@ def extract_element_quantities(
             if key in seen:
                 continue
             value = float(raw)
-            if power:
-                value *= float(unit_scale_m) ** power
+            value *= _quantity_factor(quantity, kind, power, float(unit_scale_m))
             if not math.isfinite(value) or value < 0:
                 continue
             seen.add(key)
@@ -111,15 +140,21 @@ def geometry_fallback_records(mesh: dict[str, Any]) -> list[QuantityRecord]:
     triangles = tuple(int(v) for v in mesh.get("triangles", ()))
     if len(vertices) < 9 or len(triangles) < 3:
         return []
+    if (len(vertices) % 3 or len(triangles) % 3
+            or not all(map(math.isfinite, vertices))
+            or any(i < 0 or i >= len(vertices) // 3 for i in triangles)):
+        return []
     area = 0.0
     signed_volume = 0.0
+    origin = _vertex(vertices, triangles[0])
+    edges = set()
+    closed = True
     for i in range(0, len(triangles) - 2, 3):
-        try:
-            a = _vertex(vertices, triangles[i])
-            b = _vertex(vertices, triangles[i + 1])
-            c = _vertex(vertices, triangles[i + 2])
-        except IndexError:
-            continue
+        a, b, c = (_vertex(vertices, index) for index in triangles[i:i + 3])
+        for edge in ((a, b), (b, c), (c, a)):
+            if edge in edges or edge[0] == edge[1]:
+                closed = False
+            edges.add(edge)
         ab = (b[0] - a[0], b[1] - a[1], b[2] - a[2])
         ac = (c[0] - a[0], c[1] - a[1], c[2] - a[2])
         cross = (
@@ -127,12 +162,11 @@ def geometry_fallback_records(mesh: dict[str, Any]) -> list[QuantityRecord]:
             ab[2] * ac[0] - ab[0] * ac[2],
             ab[0] * ac[1] - ab[1] * ac[0],
         )
-        area += 0.5 * math.sqrt(sum(v * v for v in cross))
-        signed_volume += (
-            a[0] * (b[1] * c[2] - b[2] * c[1])
-            - a[1] * (b[0] * c[2] - b[2] * c[0])
-            + a[2] * (b[0] * c[1] - b[1] * c[0])
-        ) / 6.0
+        face_area = 0.5 * math.hypot(*cross)
+        if not face_area:
+            closed = False
+        area += face_area
+        signed_volume += sum((a[k] - origin[k]) * cross[k] for k in range(3)) / 6
     base = dict(
         source_file=str(mesh.get("source_file") or ""),
         discipline=str(mesh.get("discipline") or "Unknown"),
@@ -148,7 +182,10 @@ def geometry_fallback_records(mesh: dict[str, Any]) -> list[QuantityRecord]:
     if area > 0:
         rows.append(QuantityRecord(**base, quantity_name="SurfaceArea", kind="area", value=area, unit="m2"))
     volume = abs(signed_volume)
-    if volume > 1e-9:
+    # Every directed edge must have exactly one oppositely oriented mate.
+    if closed and math.isfinite(volume) and volume > 1e-9 and all(
+        (end, start) in edges for start, end in edges
+    ):
         rows.append(QuantityRecord(**base, quantity_name="MeshVolume", kind="volume", value=volume, unit="m3"))
     return rows
 

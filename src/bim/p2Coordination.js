@@ -11,7 +11,9 @@ export function validarConfiguracaoFederacao(config={}){
  return {modo,tolerancia,afastamento};
 }
 export function reconciliarConflitos(next,previous=[]){
- const old=new Map(previous.map(x=>[x.chave,x]));
+ // Analyses arrive newest first. Never overwrite a recent decision with an older one.
+ const old=new Map();
+ for(const item of previous)if(!old.has(item.chave))old.set(item.chave,item);
  return next.map(issue=>{
    const prior=old.get(issue.chave);
    if(prior&&prior.fingerprint===issue.fingerprint)return {...issue,status:prior.status||'aberto',responsavel:prior.responsavel||'',prazo:prior.prazo||'',motivo:prior.motivo||'',comentarios:prior.comentarios||[]};
@@ -45,7 +47,7 @@ export async function federarModelos(modelos,config={},services={}){
      const key1=String(raw.aGlobalId||raw.a_global_id||raw.indice||'');
      const key2=String(raw.bGlobalId||raw.b_global_id||raw.indice||'');
      const chave=[a.id,b.id,key1,key2,mode.modo].join('|');
-     const fingerprint=revision(a)+'+'+revision(b);
+     const fingerprint=JSON.stringify(['coord-v2',engine,revision(a),revision(b),mode.modo,mode.tolerancia,mode.afastamento]);
      clashes.push({...raw,chave,fingerprint,modelos:[a.id,b.id],origens:[a.arquivo_nome||a.nome,b.arquivo_nome||b.nome],modo:mode.modo,proveniencia:engine});
    }
  }
