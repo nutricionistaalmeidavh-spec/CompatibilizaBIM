@@ -12,7 +12,7 @@ import { validarCargaEstrutural } from '../src/domain/structuralModel.js';
 import { validarContratoBackup, calcularChecksumCrc32 } from '../src/storage/backupContract.js';
 
 const STORAGE_KEY = 'engenharia360-db-v1';
-const WASM_PATH = '/sql-wasm.wasm';
+const WASM_PATH = './sql-wasm.wasm';
 let dbAtual = null;
 
 function bytesParaBase64(bytes) {
@@ -468,7 +468,7 @@ export function buscarProjetoBim(db, projetoId) {
   const projeto = linhas(db, 'SELECT * FROM bim_projetos WHERE id = ?', [projetoId])[0];
   if (!projeto) return null;
   projeto.modelos = linhas(db, 'SELECT * FROM bim_modelos_avulsos WHERE projeto_id = ? ORDER BY atualizado_em DESC', [projetoId]).map((item) => ({ ...item, elementos: JSON.parse(item.elementos_json || '[]') }));
-  projeto.analises = linhas(db, 'SELECT * FROM bim_analises_avulsas WHERE projeto_id = ? ORDER BY criado_em DESC', [projetoId]).map((item) => ({ ...item, conflitos: JSON.parse(item.conflitos_json || '[]') }));
+  projeto.analises = linhas(db, 'SELECT * FROM bim_analises_avulsas WHERE projeto_id = ? ORDER BY criado_em DESC, rowid DESC', [projetoId]).map((item) => ({ ...item, conflitos: JSON.parse(item.conflitos_json || '[]') }));
   return projeto;
 }
 

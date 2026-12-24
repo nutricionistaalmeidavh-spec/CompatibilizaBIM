@@ -76,3 +76,18 @@ def test_mesh_volume():
         assert values(faces[:3]) == {"area": .5}
         assert "volume" not in values(faces[3:])
         assert "volume" not in values([0, 1, 2] + faces[3:])
+
+
+def test_fallback_only_for_physical_elements(tmp_path):
+    from compatibilizabim.quantities import QuantityEngine
+    path = tmp_path / "model.ifc"
+    guid = wall_file(path, (0, 0, 0))
+
+    class Backend(IfcOpenShellBackend):
+        def extract_meshes(self, *args, **kwargs):
+            wall = super().extract_meshes(*args, **kwargs)[0]
+            return [wall, dict(wall, global_id="space", ifc_class="IfcSpace")]
+
+    rows = QuantityEngine(Backend()).extract([path])
+    assert {row.global_id for row in rows} == {guid}
+    assert {row.kind: row.value for row in rows} == pytest.approx({"volume": 4, "area": 16})

@@ -20,7 +20,6 @@ if (trustedApp) {
     math: { calculate: (request) => ipcRenderer.invoke('math:calculate', request) },
     bim: {
       p2: (request) => ipcRenderer.invoke('bim:p2', request),
-      generateViewer: (files, output) => ipcRenderer.invoke('bim:generate-viewer', files, output),
       generateViewerBase64: (files) => ipcRenderer.invoke('bim:generate-viewer-base64', files),
       renderInlineViewer: (files) => ipcRenderer.invoke('bim:render-inline-viewer-base64', files),
       clashBase64: (files, options) => ipcRenderer.invoke('bim:clash-base64', files, options),
@@ -34,7 +33,6 @@ if (trustedApp) {
         ipcRenderer.on('bim:progress', listener);
         return () => ipcRenderer.removeListener('bim:progress', listener);
       },
-      clash: (fileA, fileB, options) => ipcRenderer.invoke('bim:clash', fileA, fileB, options)
     }
   });
 } else if (locationInfo.protocol === 'http:' && locationInfo.hostname === '127.0.0.1') {

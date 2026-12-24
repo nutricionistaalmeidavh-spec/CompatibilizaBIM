@@ -48,3 +48,14 @@ test('reopens conflicts on changed parameters and keeps the most recent decision
    assert.equal(reconciliarConflitos(await run(config),history)[0].status,'aberto');
  }
 });
+
+test('decision references its analysis and reopens on changed measured distance',async()=>{
+ const models=[model('a',0),model('b',1)];
+ const run=async distanciaM=>(await federarModelos(models,{},{
+   analisarManifestos:async()=>[{aGlobalId:'A',bGlobalId:'B',distanciaM}]
+ })).conflitos;
+ const previous=[{...(await run(.02))[0],analiseId:'first',status:'resolvido'}];
+ assert.equal(reconciliarConflitos(await run(.02),previous)[0].decisaoOrigem,'first');
+ assert.equal(reconciliarConflitos(await run(.03),previous)[0].status,'aberto');
+ assert.equal(reconciliarConflitos([{chave:'x'}],[{chave:'x',status:'resolvido'}])[0].status,'aberto');
+});

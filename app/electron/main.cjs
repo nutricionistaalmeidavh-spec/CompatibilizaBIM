@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, shell, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain: nativeIpc, shell, dialog } = require('electron');
 const fs = require('node:fs'); const path = require('node:path'); const { spawn } = require('node:child_process');
 const { convertDwg, cancelConversion } = require('./cbimRunner.cjs');
 const { openStudioWindow, returnToMainWindow, studioWorkspaceForViewer, studioViewerTokenForWindow, listCbimWorkspaces, stopAllStudios } = require('./studioWindow.cjs');
@@ -19,6 +19,12 @@ let activeBimProcess = null;
 const { atomicSaveSqlite, readSqliteFile } = require('./databaseStore.cjs');
 const {saveCompleteArchive,inspectCompleteArchive,restoreCompleteArchive}=require('./engineeringArchive.cjs');
 const databasePath = () => { const root = path.join(app.getPath('documents'), 'Engenharia360'); fs.mkdirSync(root, { recursive: true }); return path.join(root, 'engenharia360.sqlite'); };
+const {guardedIpc,validateSources}=require('./ipcPolicy.cjs');
+let mainWindow;
+const dev=app.isPackaged ? undefined : process.env.VITE_DEV_SERVER_URL;
+if(dev && dev!=='http://127.0.0.1:5173')throw Error('Servidor de desenvolvimento inválido.');
+const home=dev ? new URL(dev) : require('node:url').pathToFileURL(path.join(__dirname,'..','dist','index.html'));
+const ipcMain=guardedIpc(nativeIpc,()=>mainWindow,home,studioWorkspaceForViewer);
 ipcMain.on('engineering-db:load-sync', (event) => {
   try { const file = databasePath(); event.returnValue = fs.existsSync(file) ? readSqliteFile(file).toString('base64') : null; }
   catch (error) { event.returnValue = { ok: false, error: String(error.message || error) }; }
@@ -34,13 +40,16 @@ ipcMain.handle('engineering-backup:save',async()=>{
  if(choice.canceled||!choice.filePath)return {canceled:true};
  return saveCompleteArchive(app.getPath('documents'),choice.filePath);
 });
+let selectedBackup=null;
 ipcMain.handle('engineering-backup:preview',async()=>{
  const choice=await dialog.showOpenDialog({title:'Selecionar backup completo',properties:['openFile'],filters:[{name:'Backup completo CompatibilizaBIM',extensions:['gz']}]});
  if(choice.canceled||!choice.filePaths?.length)return {canceled:true};
- return inspectCompleteArchive(choice.filePaths[0]);
+ const preview=inspectCompleteArchive(choice.filePaths[0]);
+ selectedBackup=preview.path;
+ return preview;
 });
 ipcMain.handle('engineering-backup:restore',async(_event,file)=>{
- if(typeof file!=='string'||!path.isAbsolute(file)||!fs.existsSync(file))throw Error('Selecione um backup completo válido.');
+ if(file!==selectedBackup||typeof file!=='string'||!path.isAbsolute(file)||!fs.existsSync(file))throw Error('Selecione um backup completo válido.');
  const preview=inspectCompleteArchive(file);
  const confirmation=await dialog.showMessageBox({type:'warning',buttons:['Cancelar','Restaurar e reiniciar'],defaultId:0,cancelId:0,noLink:true,
    title:'Restaurar todos os dados locais?',message:'Restaurar '+preview.count+' arquivos do backup completo?',
@@ -100,8 +109,7 @@ function runBimPython(args) {
   });
 }
 ipcMain.handle('bim:p2', (_event, request) => p2Request(request, { documentsDir: app.getPath('documents'), runPython: runBimPython }));
-ipcMain.handle('bim:generate-viewer', (_event, files, output) => runBimPython(['-m', 'compatibilizabim.viewer_cli', ...(files || []), '--out', output]));
-ipcMain.handle('bim:generate-viewer-base64', async (_event, files) => { const root = path.join(app.getPath('documents'), 'Engenharia360', 'BIM', 'models'); fs.mkdirSync(root, { recursive: true }); const paths = []; for (const file of files || []) { const target = path.join(root, `${Date.now()}-${path.basename(file.name).replace(/[^a-zA-Z0-9._-]/g, '_')}`); fs.writeFileSync(target, Buffer.from(String(file.base64), 'base64')); paths.push(target); } const output = path.join(root, `../viewer-${Date.now()}.html`); await runBimPython(['-m', 'compatibilizabim.viewer_cli', ...paths, '--out', output]); await shell.openPath(output); return { output, paths }; });
+ipcMain.handle('bim:generate-viewer-base64', async (_event, files) => { validateSources(files); const root = path.join(app.getPath('documents'), 'Engenharia360', 'BIM', 'models'); fs.mkdirSync(root, { recursive: true }); const paths = []; for (const file of files || []) { const target = path.join(root, `${require('node:crypto').randomUUID()}-${path.basename(file.name).replace(/[^a-zA-Z0-9._-]/g, '_')}`); fs.writeFileSync(target, Buffer.from(String(file.base64), 'base64')); paths.push(target); } const output = path.join(root, `../viewer-${Date.now()}.html`); await runBimPython(['-m', 'compatibilizabim.viewer_cli', ...paths, '--out', output]); await shell.openPath(output); return { output, paths }; });
 // Isolated inline viewer generation: preserve the native IfcOpenShell mesh renderer,
  // but never navigate away from the canonical React application.
 ipcMain.handle('bim:render-inline-viewer-base64', async (_event, files) => {
@@ -160,8 +168,7 @@ ipcMain.handle('cbim:render-studio-ifc', async (event, ids) => {
   }
 });
 
-ipcMain.handle('bim:clash-base64', async (event, files, options = {}) => { event.sender.send('bim:progress', { percent: 10, stage: 'Preparando modelos IFC' }); const root = path.join(app.getPath('documents'), 'Engenharia360', 'BIM', 'models'); fs.mkdirSync(root, { recursive: true }); const paths = []; for (const file of files || []) { const target = path.join(root, `${Date.now()}-${path.basename(file.name).replace(/[^a-zA-Z0-9._-]/g, '_')}`); fs.writeFileSync(target, Buffer.from(String(file.base64), 'base64')); paths.push(target); } event.sender.send('bim:progress', { percent: 30, stage: 'Processando geometria com IfcOpenShell' }); const result = await runBimPython(['-m', 'compatibilizabim.bridge_cli', paths[0], paths[1], '--mode', options.mode || 'intersection', '--tolerance', String(options.tolerance ?? .002), '--clearance', String(options.clearance ?? .05)]); event.sender.send('bim:progress', { percent: 100, stage: 'Análise concluída' }); return JSON.parse(result.stdout.trim()); });
-ipcMain.handle('bim:clash', (_event, fileA, fileB, options = {}) => runBimPython([fileA, fileB, '--mode', options.mode || 'intersection', '--tolerance', String(options.tolerance ?? .002), '--clearance', String(options.clearance ?? .05), '--out', options.out || path.join(app.getPath('documents'), 'Engenharia360', 'bim-reports')]));
+ipcMain.handle('bim:clash-base64', async (event, files, options = {}) => { validateSources(files,options); event.sender.send('bim:progress', { percent: 10, stage: 'Preparando modelos IFC' }); const root = path.join(app.getPath('documents'), 'Engenharia360', 'BIM', 'models'); fs.mkdirSync(root, { recursive: true }); const paths = []; for (const file of files || []) { const target = path.join(root, `${require('node:crypto').randomUUID()}-${path.basename(file.name).replace(/[^a-zA-Z0-9._-]/g, '_')}`); fs.writeFileSync(target, Buffer.from(String(file.base64), 'base64')); paths.push(target); } event.sender.send('bim:progress', { percent: 30, stage: 'Processando geometria com IfcOpenShell' }); const result = await runBimPython(['-m', 'compatibilizabim.bridge_cli', paths[0], paths[1], '--mode', options.mode || 'intersection', '--tolerance', String(options.tolerance ?? .002), '--clearance', String(options.clearance ?? .05)]); event.sender.send('bim:progress', { percent: 100, stage: 'Análise concluída' }); return JSON.parse(result.stdout.trim()); });
 ipcMain.handle('cbim:conversion-jobs', () => cbimConversionQueue.snapshot());
 ipcMain.handle('cbim:list-workspaces', () => cbimApplication.query('GetHistory', { documentsDir: app.getPath('documents') }));
 ipcMain.handle('cbim:open-studio', (event, workspacePath) => cbimApplication.execute('OpenProject', {
@@ -224,7 +231,11 @@ ipcMain.handle('math:calculate',(_event,request)=>runEngineeringMath(request));
 
 app.whenReady().then(async () => {
   const window = new BrowserWindow({ width: 1440, height: 900, webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true } });
-  const dev = process.env.VITE_DEV_SERVER_URL; if (dev) await window.loadURL(dev); else await window.loadFile(path.join(__dirname, '..', 'dist', 'index.html'));
+  mainWindow=window;
+  window.webContents.setWindowOpenHandler(()=>({action:'deny'}));
+  window.webContents.on('will-navigate',event=>event.preventDefault());
+  window.webContents.session.setPermissionRequestHandler((_wc,_permission,done)=>done(false));
+  if (dev) await window.loadURL(dev); else await window.loadFile(path.join(__dirname, '..', 'dist', 'index.html'));
 });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
 

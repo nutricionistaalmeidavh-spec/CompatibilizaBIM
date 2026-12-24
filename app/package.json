@@ -26,15 +26,15 @@
     "sql.js": "^1.11.0"
   },
   "devDependencies": {
-    "vite": "^5.4.0",
-    "concurrently": "^9.0.0",
-    "cross-env": "^7.0.3",
-    "electron": "^35.0.0",
-    "wait-on": "^8.0.0",
-    "electron-builder": "^26.0.12",
     "@types/react": "^19.1.16",
     "@types/react-dom": "^19.1.9",
-    "typescript": "^5.9.2"
+    "concurrently": "^10.1.0",
+    "cross-env": "^10.1.0",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "typescript": "^5.9.2",
+    "vite": "^8.4.6",
+    "wait-on": "^9.5.1"
   },
   "build": {
     "appId": "br.artisys.compatibilizabim.studio.preview",
@@ -91,5 +91,12 @@
     },
     "artifactName": "CompatibilizaBIM-Studio-P1-Setup-${version}.${ext}",
     "asar": true
+  },
+  "overrides": {
+    "app-builder-lib": {
+      "semver": "7.8.6"
+    },
+    "minimatch@>=7": "11.0.10",
+    "tar@>=7": "8.0.2"
   }
 }

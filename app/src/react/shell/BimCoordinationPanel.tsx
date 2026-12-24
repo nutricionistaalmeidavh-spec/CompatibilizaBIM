@@ -57,7 +57,7 @@ export function BimCoordinationPanel({db,project,onChange}:Props){
    if(selectedModels.length<2)throw Error('Selecione dois ou mais modelos diferentes.');
    const options={modo:mode,tolerancia:Number(tolerance),afastamento:Number(clearance)};
    const report=await federarModelos(selectedModels,options,{analisarIfc:runtime()?.clashBase64});
-   const previous=analyses.flatMap((a:any)=>a.conflitos||[]).filter((c:any)=>c.chave);
+   const previous=(latest?.conflitos||[]).filter((c:any)=>c.chave).map((c:any)=>({...c,analiseId:latest.id}));
    const conflicts=reconciliarConflitos(report.conflitos,previous);
    salvarAnaliseBimProjeto(db,project.id,{modeloAId:selectedModels[0].id,modeloBId:selectedModels[1].id,
      modelos:report.modelos,modo:report.modo,tolerancia:report.tolerancia,afastamento:report.afastamento,

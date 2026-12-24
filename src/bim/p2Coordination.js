@@ -16,8 +16,8 @@ export function reconciliarConflitos(next,previous=[]){
  for(const item of previous)if(!old.has(item.chave))old.set(item.chave,item);
  return next.map(issue=>{
    const prior=old.get(issue.chave);
-   if(prior&&prior.fingerprint===issue.fingerprint)return {...issue,status:prior.status||'aberto',responsavel:prior.responsavel||'',prazo:prior.prazo||'',motivo:prior.motivo||'',comentarios:prior.comentarios||[]};
-   return {...issue,status:'aberto',responsavel:'',prazo:'',motivo:'',comentarios:[],revisaoAlterada:Boolean(prior)};
+   if(prior&&issue.fingerprint&&prior.fingerprint===issue.fingerprint)return {...issue,decisaoOrigem:prior.analiseId||null,status:prior.status||'aberto',responsavel:prior.responsavel||'',prazo:prior.prazo||'',motivo:prior.motivo||'',comentarios:prior.comentarios||[]};
+   return {...issue,decisaoOrigem:prior?.analiseId||null,status:'aberto',responsavel:'',prazo:'',motivo:'',comentarios:[],revisaoAlterada:Boolean(prior)};
  });
 }
 const revision=m=>{
@@ -47,7 +47,9 @@ export async function federarModelos(modelos,config={},services={}){
      const key1=String(raw.aGlobalId||raw.a_global_id||raw.indice||'');
      const key2=String(raw.bGlobalId||raw.b_global_id||raw.indice||'');
      const chave=[a.id,b.id,key1,key2,mode.modo].join('|');
-     const fingerprint=JSON.stringify(['coord-v2',engine,revision(a),revision(b),mode.modo,mode.tolerancia,mode.afastamento]);
+     const fingerprint=JSON.stringify(['coord-v3',engine,revision(a),revision(b),
+       mode.modo,mode.tolerancia,mode.afastamento,raw.ponto??raw.point??null,
+       raw.distanciaM??raw.depth_m??null,raw.rule_id??null]);
      clashes.push({...raw,chave,fingerprint,modelos:[a.id,b.id],origens:[a.arquivo_nome||a.nome,b.arquivo_nome||b.nome],modo:mode.modo,proveniencia:engine});
    }
  }

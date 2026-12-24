@@ -51,6 +51,8 @@ _KIND_META = {
 
 
 def _quantity_factor(quantity, kind, power, length_scale):
+    if not math.isfinite(length_scale) or length_scale <= 0:
+        raise ValueError("Escala IFC inválida")
     if kind == "count":
         return 1.0
     dimension = "MASSUNIT" if kind == "weight" else kind.upper() + "UNIT"
@@ -179,7 +181,7 @@ def geometry_fallback_records(mesh: dict[str, Any]) -> list[QuantityRecord]:
         source="geometry_fallback",
     )
     rows: list[QuantityRecord] = []
-    if area > 0:
+    if math.isfinite(area) and area > 0:
         rows.append(QuantityRecord(**base, quantity_name="SurfaceArea", kind="area", value=area, unit="m2"))
     volume = abs(signed_volume)
     # Every directed edge must have exactly one oppositely oriented mate.
@@ -192,7 +194,7 @@ def geometry_fallback_records(mesh: dict[str, Any]) -> list[QuantityRecord]:
 
 def summarize_quantities(records: Sequence[QuantityRecord]) -> tuple[QuantityGroup, ...]:
     totals: dict[tuple, float] = {}
-    elements: dict[tuple, set[str]] = {}
+    elements: dict[tuple, set[object]] = {}
     order: list[tuple] = []
     for row in records:
         key = (
@@ -204,7 +206,7 @@ def summarize_quantities(records: Sequence[QuantityRecord]) -> tuple[QuantityGro
             elements[key] = set()
             order.append(key)
         totals[key] += row.value
-        elements[key].add(row.global_id or f"{row.source_file}:{row.element_name}:{len(elements[key])}")
+        elements[key].add((row.source_file, row.global_id) if row.global_id else f"{row.source_file}:{row.element_name}:{len(elements[key])}")
     return tuple(
         QuantityGroup(
             discipline=k[0], source=k[1], storey=k[2], ifc_class=k[3], type_name=k[4], material=k[5],
@@ -332,7 +334,11 @@ class QuantityEngine:
             discipline = infer_discipline(path, {})
             scale = float(self.backend.quantity_unit_scale(model))
             file_rows: list[QuantityRecord] = []
+            eligible = set()
             for element in self.backend.iter_elements(model):
+                guid = getattr(element, "GlobalId", None)
+                if guid and element.is_a() not in {"IfcOpeningElement", "IfcOpeningStandardCase", "IfcVoidingFeature"}:
+                    eligible.add(str(guid))
                 file_rows.extend(
                     extract_element_quantities(
                         element, source_file=path.name, discipline=discipline, unit_scale_m=scale
@@ -344,6 +350,9 @@ class QuantityEngine:
                 for row in file_rows:
                     existing.setdefault(row.global_id, set()).add(row.kind)
                 for mesh in self.backend.extract_meshes(model, path, discipline, max_elements=None):
+                    # Viewer meshes also contain spaces, openings and annotations.
+                    if mesh.get("global_id") not in eligible:
+                        continue
                     for fallback in geometry_fallback_records(mesh):
                         if fallback.kind not in existing.get(fallback.global_id, set()):
                             records.append(fallback)

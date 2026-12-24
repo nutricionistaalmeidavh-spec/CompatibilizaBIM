@@ -45,7 +45,7 @@ O aplicativo é orientado ao uso offline. No Electron, a base de dados é gravad
 
 ## Executar em desenvolvimento
 
-Pré-requisitos: Node.js 18 ou superior e, para os recursos BIM fora do instalador, Python compatível com as dependências em `modules/compatibilizabim-requirements.txt`.
+Pré-requisitos: Node.js 22.12.0 ou superior e, para os recursos BIM fora do instalador, Python compatível com as dependências em `modules/compatibilizabim-requirements.txt`.
 
 ```powershell
 cd app
