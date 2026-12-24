@@ -24,7 +24,7 @@ foreach($case in $cases) {
   $out=Join-Path $dest $case.name
   New-Item -Force -ItemType Directory -Path $out | Out-Null
   Write-Host "Executando ACadSharp/CBIM/IFC: $($case.name)"
-  & $runtime validate-dwg "--$($case.discipline)" $file --output $out --bridge-exe $bridge --ifc-backend legacy
+  & $runtime validate-dwg "--$($case.discipline)" $file --output $out --bridge-exe $bridge
   $code=$LASTEXITCODE
   if ($code -gt 1) { throw "Falha de infraestrutura/runtime para $($case.name) (exit $code)" }
   $batchFile=Join-Path $out 'validation-batch.json'
