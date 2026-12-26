@@ -22,6 +22,21 @@ export function previewScale(assessment,drawingUnits,realM){
 
 const layers=counts=>Object.entries(counts||{}).sort((a,b)=>b[1]-a[1]);
 
+const BREAK_REASONS={gap:'vão no desenho',height:'encostam na planta, mas as alturas são diferentes',crossing:'cruza outro tubo sem conexão desenhada',isolated:'sem outro tubo do sistema por perto'};
+
+/** Uma linha por sistema e, quando ele não é uma rede só, onde cada trecho solto fica. */
+export function networkSummary(networks){
+  return (networks||[]).map(net=>({
+    name:net.name,whole:net.break_count===0,
+    text:net.break_count===0?net.name+': uma rede só, com '+number(net.pipe_length_m)+' m'
+      :net.name+': '+number(net.break_count,0)+(net.break_count===1?' trecho solto':' trechos soltos')+' ('+number(net.pipe_length_m-net.main_length_m)+' m de '+number(net.pipe_length_m)+' m)',
+    breaks:(net.breaks||[]).map(item=>({x:item.x,y:item.y,
+      text:'x '+number(item.x,2)+' · y '+number(item.y,2)+': '+number(item.length_m)+' m, '+(BREAK_REASONS[item.reason]||'motivo não identificado')
+        +(item.reason==='gap'&&item.gap_m!=null?' de '+number(item.gap_m*100,0)+' cm':'')})),
+    hidden:Math.max(0,net.break_count-(net.breaks||[]).length)
+  }));
+}
+
 /** Convertido e conferido nunca aparecem somados: o primeiro é do programa, o segundo é de uma pessoa. */
 export function conversionSummary(report){
   const left=layers(report?.candidate_by_layer),rejected=layers(report?.rejected_by_layer),unsized=layers(report?.pipes_without_diameter_by_layer);
@@ -32,7 +47,7 @@ export function conversionSummary(report){
   if(report?.eligible_source_entities)lines.push('Peças do desenho que viraram elemento: '+percent(report.recognition_rate));
   if(report?.pipe_length_m)lines.push('Tubos sem bitola escrita no desenho: '+number(report.pipe_length_without_diameter_m)+' m de '+number(report.pipe_length_m)+' m');
   const list=(title,rows)=>rows.length?{title,rows:rows.map(([layer,count])=>({layer:layer||'(sem camada)',count}))}:null;
-  return {lines,lists:[
+  return {lines,networks:networkSummary(report?.networks),lists:[
     list('Podem ser peças, mas faltou evidência para criar',left),
     list('Recusadas por parecerem hachura ou escada',rejected),
     list('Trechos sem bitola, por camada',unsized)

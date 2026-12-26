@@ -40,3 +40,14 @@ test('bitola informada na revisão registra a origem',()=>{
   assert.deepEqual([fixed.diameter,fixed.properties.diameter_source,fixed.review_state],[.05,'reviewer','edited']);
   assert.equal(reviseElement(project,'p',{name:'x'}).elements[0].diameter,null);
 });
+test('rede inteira vira uma linha e rede quebrada mostra onde',()=>{
+  const {networks}=conversionSummary({networks:[
+    {name:'Água fria',pipe_length_m:80,main_length_m:80,break_count:0,breaks:[]},
+    {name:'Esgoto',pipe_length_m:100,main_length_m:60,break_count:3,breaks:[{x:1.234,y:-5,reason:'height',gap_m:0,length_m:30},{x:0,y:0,reason:'gap',gap_m:.164,length_m:5}]}]});
+  assert.deepEqual([networks[0].whole,networks[0].text],[true,'Água fria: uma rede só, com 80 m']);
+  assert.equal(networks[1].text,'Esgoto: 3 trechos soltos (40 m de 100 m)');
+  assert.match(networks[1].breaks[0].text,/^x 1,23 · y -5: 30 m, encostam na planta/);
+  assert.match(networks[1].breaks[1].text,/vão no desenho de 16 cm$/);
+  assert.equal(networks[1].hidden,1);
+  assert.deepEqual(conversionSummary({}).networks,[]);
+});

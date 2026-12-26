@@ -2,6 +2,7 @@ from __future__ import annotations
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
+from ..connectivity.engine import NetworkSummary
 from ..cad.scale import ScaleAssessment, ScaleConfirmation
 
 Discipline = Literal['architecture','structure','hydraulic','fire']
@@ -89,6 +90,7 @@ class DisciplineValidationReport(ValidationModel):
     pipe_length_m: float = 0.0
     pipe_length_without_diameter_m: float = 0.0
     pipes_without_diameter_by_layer: dict[str,int] = Field(default_factory=dict)
+    networks: list[NetworkSummary] = Field(default_factory=list)
     scale: ScaleAssessment | None = None
     # O que veio do desenho além de linhas; zero em tudo indica a leitura simplificada do DWG.
     read_via_dxf: bool = False
