@@ -29,6 +29,8 @@ try {
   python -m pip install -e $sdk
   Assert-Exit 'CBIM SDK'
   python -m pip install -e $core
+  # Sem as dependências: a lista do IfcTester traz o bcf-client, publicado como GPL.
+  python -m pip install --no-deps 'ifctester==0.8.5'
   Assert-Exit 'CBIM Core com IfcOpenShell'
   python -m pip install -r (Join-Path $root 'modules\compatibilizabim-requirements.txt')
   Assert-Exit 'Dependências IFC do visualizador'
@@ -50,6 +52,7 @@ try {
     '--hidden-import', 'manifold3d', '--collect-data', 'trimesh',
     '--hidden-import', 'trimesh', '--hidden-import', 'networkx',
     '--collect-all', 'ifcopenshell', '--collect-all', 'shapely', '--collect-all', 'rapidfuzz',
+    '--collect-all', 'ifctester', '--collect-all', 'xmlschema', '--collect-all', 'elementpath', '--collect-data', 'compatibilizabim_core',
     '--collect-all', 'ezdxf', '--collect-all', 'cryptography',
     '--collect-all', 'pydantic', '--collect-all', 'sympy', '--collect-all', 'mpmath', $script
   )

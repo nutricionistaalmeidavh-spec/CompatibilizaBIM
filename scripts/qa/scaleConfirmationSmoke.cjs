@@ -28,7 +28,7 @@ const artifacts=path.join(__dirname,'../../test/react-qa-artifacts');
                 {name:'PAREDE',lines:50,length_m:120,blocks:0,texts:0,others:0,samples:[],current:'wall',suggested:'wall',origin:'program',reason:'Nome que o programa já conhece'}]}};
           return {ifcName:'rede.ifc',ifcBase64:null,tooLarge:true,outputDir:'/tmp/x',report:{ifc_sanity_passed:true,ifcopenshell_valid:true,import_coverage:1,
             relevant_elements:20,human_reviewed_count:0,human_reviewed_rate:0,recognition_rate:.8,eligible_source_entities:25,pipe_length_m:100,
-            pipe_length_without_diameter_m:19.5,candidate_by_layer:{'H-AQ-TB':5},rejected_by_layer:{},networks:[{system:'cold_water',name:'Água fria',pipe_length_m:80,main_length_m:80,pieces:1,breaks:[],break_count:0},{system:'sanitary',name:'Esgoto sanitário',pipe_length_m:100,main_length_m:94.6,pieces:2,break_count:1,breaks:[{x:12.5,y:3,reason:'gap',gap_m:.16,length_m:5.4,pipe_ids:['p']}]}],pipes_without_diameter_by_layer:{'H-AF-TB':2}}};
+            pipe_length_without_diameter_m:19.5,requirements:{source:'x',title:'Cliente',error:null,results:[{name:'Tubos com bitola',applicable:9,passed:7,status:'failed',failure_count:2,failures:[{global_id:'g',name:'Tubo 7',ifc_class:'IfcPipeSegment',reason:'A propriedade pedida não foi informada'}]}]},candidate_by_layer:{'H-AQ-TB':5},rejected_by_layer:{},networks:[{system:'cold_water',name:'Água fria',pipe_length_m:80,main_length_m:80,pieces:1,breaks:[],break_count:0},{system:'sanitary',name:'Esgoto sanitário',pipe_length_m:100,main_length_m:94.6,pieces:2,break_count:1,breaks:[{x:12.5,y:3,reason:'gap',gap_m:.16,length_m:5.4,pipe_ids:['p']}]}],pipes_without_diameter_by_layer:{'H-AF-TB':2}}};
         }}};
     });
     await page.goto('http://127.0.0.1:5173/',{waitUntil:'domcontentloaded'});
@@ -54,6 +54,7 @@ const artifacts=path.join(__dirname,'../../test/react-qa-artifacts');
     await elevations.nth(0).fill('0');await elevations.nth(1).fill('3,10');
     await panel.getByText(/Sem ponto comum em TÉRREO, 1º PAVIMENTO/).waitFor();
     for(const [index,x] of [[0,'0'],[1,'300']]){await panel.getByLabel('Ponto comum x').nth(index).fill(x);await panel.getByLabel('Ponto comum y').nth(index).fill('0');}
+    await panel.getByLabel('Água fria',{exact:true}).fill('PVC soldável');
     await page.screenshot({path:path.join(artifacts,'p1-conferir-desenho.png'),fullPage:true});
     await submit.click();
     await page.getByRole('heading',{name:'O que foi convertido e o que ficou de fora'}).waitFor();
@@ -66,7 +67,9 @@ const artifacts=path.join(__dirname,'../../test/react-qa-artifacts');
     assert.equal(await panel.count(),0);
     assert.deepEqual(await page.evaluate(()=>globalThis.qaRequests),[null,{scale:{drawingUnits:200,realM:5,confirmedBy:'Victor'},setup:{confirmedBy:'Victor',office:'Escritório B',
       layers:{'HID-TUBO-01':'cold_water',MARROM:'sanitary'},storeys:[
-        {name:'TÉRREO',elevationM:0,heightM:2.8,area:[0,-10,90,70],commonPoint:[0,0]},{name:'1º PAVIMENTO',elevationM:3.1,heightM:2.8,area:[300,-10,390,70],commonPoint:[300,0]}]}}]);
+        {name:'TÉRREO',elevationM:0,heightM:2.8,area:[0,-10,90,70],commonPoint:[0,0]},{name:'1º PAVIMENTO',elevationM:3.1,heightM:2.8,area:[300,-10,390,70],commonPoint:[300,0]}],materials:{cold_water:'PVC soldável'}}}]);
+    await page.getByText('Tubos com bitola: 2 de 9 não atendem').click();
+    await page.getByText('Tubo 7: A propriedade pedida não foi informada').waitFor();
     await page.screenshot({path:path.join(artifacts,'p0-resultado-da-conversao.png'),fullPage:true});
     // Mudar uma camada reabre a mesma conferência já preenchida.
     await page.getByRole('button',{name:'Mudar camadas ou pavimentos e converter de novo'}).click();

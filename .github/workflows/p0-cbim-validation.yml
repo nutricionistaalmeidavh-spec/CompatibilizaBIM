@@ -46,6 +46,8 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -e ./integrations/cbim-2.1.0/cbim-sdk/python
           python -m pip install -e './integrations/cbim-2.1.0/compatibilizabim-core[dev]'
+          # Sem as dependências: a lista do IfcTester traz o bcf-client, publicado como GPL.
+          python -m pip install --no-deps 'ifctester==0.8.5'
       - name: Python syntax
         run: python -m compileall -q integrations/cbim-2.1.0/compatibilizabim-core/src integrations/cbim-2.1.0/cbim-sdk/python/src
       - name: Core regression suite

@@ -80,7 +80,7 @@ def main(argv=None):
     case = ValidationCase(
         name=f'{args.discipline}-{args.source.stem}', discipline=args.discipline,
         source_path=str(args.source), evidence_kind='real_project', resolve_xrefs=False,
-        scale_confirmation=confirmation, setup=setup,
+        scale_confirmation=confirmation, setup=setup, ids_path=str(args.ids) if args.ids else None,
     )
     batch = RealDWGValidationRunner(
         adapter, output_dir=args.output, allow_unconfirmed_scale=args.allow_unconfirmed_scale,

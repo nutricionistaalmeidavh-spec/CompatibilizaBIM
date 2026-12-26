@@ -23,8 +23,8 @@ class RealDWGValidationRunner:
     def run_case(self,case:ValidationCase):
         src=Path(case.source_path); ifc=self.output_dir/f'{case.name}.ifc'
         pipe=DWGToCBIMPipeline(self.importer,ifc_bridge=IFCBridge())
-        result=pipe.run(src,resolve_xrefs=case.resolve_xrefs,export_ifc=ifc,scale_confirmation=case.scale_confirmation,setup=case.setup,office_profiles=self.office_profiles,require_scale_confirmation=case.thresholds.require_scale_confirmation and not self.allow_unconfirmed_scale,project_name=case.project_name or case.name,progress=self.progress,**self._kwargs(case.discipline))
-        report=self.validator.validate(case,result.diagnostics,result.project,canonical_entity_count=len(result.canonical_document.entities),canonical_document=result.canonical_document,xref_missing=result.xref_missing,ifc_exported=bool(result.ifc_path),ifc_sanity=result.ifc_sanity,scale=result.scale)
+        result=pipe.run(src,resolve_xrefs=case.resolve_xrefs,export_ifc=ifc,scale_confirmation=case.scale_confirmation,setup=case.setup,ids_path=case.ids_path,office_profiles=self.office_profiles,require_scale_confirmation=case.thresholds.require_scale_confirmation and not self.allow_unconfirmed_scale,project_name=case.project_name or case.name,progress=self.progress,**self._kwargs(case.discipline))
+        report=self.validator.validate(case,result.diagnostics,result.project,canonical_entity_count=len(result.canonical_document.entities),canonical_document=result.canonical_document,xref_missing=result.xref_missing,ifc_exported=bool(result.ifc_path),ifc_sanity=result.ifc_sanity,scale=result.scale,requirements=result.requirements)
         result.project.metadata['pipeline_timings_s']=json.dumps({k:round(v,4) for k,v in result.timings.items()},sort_keys=True)
         (self.output_dir/f'{case.name}.cbim.json').write_text(result.project.model_dump_json(indent=2,exclude_none=True,ensure_ascii=True),encoding='utf-8')
         (self.output_dir/f'{case.name}.validation.json').write_text(report.model_dump_json(indent=2,ensure_ascii=True),encoding='utf-8')

@@ -39,6 +39,19 @@ export function networkSummary(networks,scaleToM=1){
   }));
 }
 
+/** Requisitos do cliente ou os mínimos: o que passou, o que falhou e em quais peças. */
+export function requirementSummary(report){
+  if(!report)return null;
+  if(report.error)return {title:report.source,error:report.error,rows:[]};
+  return {title:report.title||report.source,error:null,rows:(report.results||[]).map(item=>({
+    name:item.name,failed:item.status==='failed',
+    text:item.name+': '+(item.status==='not_applicable'?'nenhuma peça neste modelo':item.status==='passed'?'atendido em '+number(item.applicable,0)
+      :item.applicable?number(item.applicable-item.passed,0)+' de '+number(item.applicable,0)+' não atendem':'o modelo não tem nenhuma peça exigida'),
+    failures:(item.failures||[]).slice(0,50).map(f=>(f.name||f.global_id)+': '+f.reason),
+    hidden:Math.max(0,item.failure_count-Math.min(50,(item.failures||[]).length))
+  }))};
+}
+
 /** Convertido e conferido nunca aparecem somados: o primeiro é do programa, o segundo é de uma pessoa. */
 export function conversionSummary(report){
   const left=layers(report?.candidate_by_layer),rejected=layers(report?.rejected_by_layer),unsized=layers(report?.pipes_without_diameter_by_layer);
@@ -53,7 +66,7 @@ export function conversionSummary(report){
   if(report?.outside_storeys)lines.push('Objetos fora das áreas dos pavimentos, não convertidos: '+number(report.outside_storeys,0));
   if(report?.pipe_length_diameter_inherited_m)lines.push('Bitola seguida do trecho vizinho, pelo joelho: '+number(report.pipe_length_diameter_inherited_m)+' m');
   const list=(title,rows)=>rows.length?{title,rows:rows.map(([layer,count])=>({layer:layer||'(sem camada)',count}))}:null;
-  return {lines,networks:networkSummary(report?.networks,report?.scale?.scale_to_m),lists:[
+  return {lines,requirements:requirementSummary(report?.requirements),networks:networkSummary(report?.networks,report?.scale?.scale_to_m),lists:[
     list('Podem ser peças, mas faltou evidência para criar',left),
     list('Recusadas por parecerem hachura ou escada',rejected),
     list('Trechos sem bitola, por camada',unsized)

@@ -13,6 +13,15 @@ function decimal(text){
   return clean!==''&&Number.isFinite(Number(clean))?Number(clean):null;
 }
 
+export const COMMON_MATERIALS=['PVC soldável','PVC série normal','PVC série reforçada','CPVC','PPR','PEX','PEAD','Cobre','Aço galvanizado','Ferro fundido','Concreto armado','Bloco cerâmico','Bloco de concreto'];
+const WITH_MATERIAL=new Set(['cold_water','hot_water','sanitary','rainwater','fire_protection','wall','column','beam','slab']);
+
+/** Sistemas e elementos que o desenho terá, para perguntar o material de cada um. */
+export function materialUses(survey,layers){
+  const used=new Set((survey?.layers||[]).map(row=>layers[row.name]||row.current));
+  return LAYER_USES.filter(([use])=>used.has(use)&&WITH_MATERIAL.has(use));
+}
+
 export function layerContents(row){
   return [row.lines&&number(row.lines,0)+(row.lines===1?' linha':' linhas')+(row.length_m>=.1?' ('+number(row.length_m)+' m)':''),
     row.blocks&&number(row.blocks,0)+(row.blocks===1?' bloco':' blocos'),row.texts&&number(row.texts,0)+(row.texts===1?' texto':' textos'),
@@ -36,7 +45,7 @@ export function initialSetup(survey,previous=null){
   const storeys=previous?.storeys??(several?areas.map((item,index)=>({area:item.area,title:item.title||'',use:Boolean(item.looks_like_plan),
     name:planName(item.title,index),elevation:'',height:'2,80',x:'',y:''}))
     :[{area:null,title:areas[0]?.title||'',use:true,name:areas[0]?.title&&areas[0].looks_like_plan?planName(areas[0].title,0):'Térreo',elevation:'0',height:'2,80',x:'',y:''}]);
-  return {layers:{...layers},storeys:storeys.map(s=>({...s})),office:previous?.office??(survey?.offices?.length===1?survey.offices[0]:'')};
+  return {layers:{...layers},storeys:storeys.map(s=>({...s})),materials:{...(previous?.materials||{})},office:previous?.office??(survey?.offices?.length===1?survey.offices[0]:'')};
 }
 
 /** O que falta preencher ou o pedido pronto para o motor. */
@@ -56,7 +65,8 @@ export function setupRequest(state,confirmedBy){
     ||repeated(storeys.map(s=>s.elevationM),'Dois pavimentos estão com a mesma cota.');
   if(problem)return problem;
   const missing=storeys.length>1?storeys.filter(s=>!s.commonPoint).map(s=>s.name):[];
-  return {value:{confirmedBy,office:state.office.trim(),layers:Object.fromEntries(Object.entries(state.layers).filter(([,use])=>use)),storeys},
+  return {value:{confirmedBy,office:state.office.trim(),layers:Object.fromEntries(Object.entries(state.layers).filter(([,use])=>use)),storeys,
+      materials:Object.fromEntries(Object.entries(state.materials||{}).map(([use,name])=>[use,name.trim()]).filter(([,name])=>name))},
     warning:missing.length?'Sem ponto comum em '+missing.join(', ')+': esses pavimentos ficam lado a lado, como no desenho.':''};
 }
 
