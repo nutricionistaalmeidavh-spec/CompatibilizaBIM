@@ -4,13 +4,20 @@ using System.Text.Json;
 using ACadSharp;
 using ACadSharp.IO;
 
-if (args.Length != 2) { Console.Error.WriteLine("usage: bridge <source.dwg> <payload.json>"); return 2; }
+if (args.Length != 2 && !(args.Length == 4 && args[2] == "--dxf")) { Console.Error.WriteLine("usage: bridge <source.dwg> <payload.json> [--dxf <copy.dxf>]"); return 2; }
 var source=Path.GetFullPath(args[0]); var target=Path.GetFullPath(args[1]);
 var notifications=new List<string>(); CadDocument doc;
 try { using var reader=new DwgReader(source); doc=reader.Read(); }
 catch(Exception ex){ Console.Error.WriteLine(ex); return 3; }
 var conv=new Converter(source,notifications); var payload=conv.Convert(doc);
-Directory.CreateDirectory(Path.GetDirectoryName(target)!); File.WriteAllText(target,JsonSerializer.Serialize(payload,new JsonSerializerOptions{WriteIndented=true,PropertyNamingPolicy=JsonNamingPolicy.SnakeCaseLower})); return 0;
+Directory.CreateDirectory(Path.GetDirectoryName(target)!); File.WriteAllText(target,JsonSerializer.Serialize(payload,new JsonSerializerOptions{WriteIndented=true,PropertyNamingPolicy=JsonNamingPolicy.SnakeCaseLower}));
+// A cópia DXF leva cotas, atributos, setas e curvas que o JSON não traz. Se ela falhar, o JSON continua valendo.
+if (args.Length == 4) {
+  var dxf=Path.GetFullPath(args[3]);
+  try { Directory.CreateDirectory(Path.GetDirectoryName(dxf)!); using var writer=new DxfWriter(dxf,doc,false); writer.Write(); }
+  catch(Exception ex){ Console.Error.WriteLine("DXF copy failed: "+ex.Message); try { File.Delete(dxf); } catch(IOException) { } }
+}
+return 0;
 
 sealed class Converter {
  readonly string source; readonly List<string> warnings; readonly Dictionary<string,int> srcTypes=new(), kinds=new(), unsupported=new(); int total=0,converted=0; double scale=1.0; string unit="unitless";

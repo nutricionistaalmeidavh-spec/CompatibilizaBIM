@@ -50,7 +50,9 @@ class DXFImporter:
 
     def read(self, path: str | Path) -> CadDocument:
         source = Path(path)
-        doc = ezdxf.readfile(source)
+        return self.convert(ezdxf.readfile(source), source)
+
+    def convert(self, doc, source: Path) -> CadDocument:
         scale = self._scale_to_m(doc)
         entities = self._read_entities(doc.modelspace(), scale)
         leaders = self._leaders(doc.modelspace(), scale)

@@ -90,6 +90,11 @@ class DisciplineValidationReport(ValidationModel):
     pipe_length_without_diameter_m: float = 0.0
     pipes_without_diameter_by_layer: dict[str,int] = Field(default_factory=dict)
     scale: ScaleAssessment | None = None
+    # O que veio do desenho além de linhas; zero em tudo indica a leitura simplificada do DWG.
+    read_via_dxf: bool = False
+    dimension_count: int = 0
+    leader_count: int = 0
+    block_attribute_count: int = 0
     network_count: int = 0
     xref_missing: list[str] = Field(default_factory=list)
     ifc_exported: bool = False
