@@ -51,6 +51,7 @@ export function conversionSummary(report){
   if(report?.setup_confirmed_by)lines.push('Camadas confirmadas por '+report.setup_confirmed_by+': '+number(report.setup_layer_count,0));
   if(report?.storeys?.length>1)lines.push('Pavimentos: '+report.storeys.map(s=>s.name+' ('+number(s.elevation_m,2)+' m, '+number(s.elements,0)+' elementos)').join('; '));
   if(report?.outside_storeys)lines.push('Objetos fora das áreas dos pavimentos, não convertidos: '+number(report.outside_storeys,0));
+  if(report?.pipe_length_diameter_inherited_m)lines.push('Bitola seguida do trecho vizinho, pelo joelho: '+number(report.pipe_length_diameter_inherited_m)+' m');
   const list=(title,rows)=>rows.length?{title,rows:rows.map(([layer,count])=>({layer:layer||'(sem camada)',count}))}:null;
   return {lines,networks:networkSummary(report?.networks,report?.scale?.scale_to_m),lists:[
     list('Podem ser peças, mas faltou evidência para criar',left),

@@ -7,6 +7,9 @@ from collections import defaultdict, deque
 from dataclasses import dataclass
 from typing import Literal
 
+from shapely.geometry import LineString
+
+from .callouts import leader_diameters, legend_samples, regular_strokes
 from ..cad.model import CadDocument, CadEntity, CadInsert, CadLine, CadPoint, CadPolyline, recognition_layer
 from .common import fitting_type_from_label
 from .external_predictions import external_semantic_hint
@@ -180,6 +183,11 @@ class MepEvidenceEngine:
             for pt in _entity_points(by_id[eid]):
                 endpoint_grid[_cell(pt,conn_cell)].append(eid)
 
+        shapes={eid:LineString([(p.x,p.y) for p in (by_id[eid].points if isinstance(by_id[eid],CadPolyline) else _entity_points(by_id[eid]))]) for eid in line_ids}
+        text_index.assign_to(shapes.values())
+        called=leader_diameters(document,shapes)
+        samples=legend_samples(document,shapes)
+        written=set()
         direct_seed=set()
         facts={}
         adjacency=defaultdict(set)
@@ -204,6 +212,11 @@ class MepEvidenceEngine:
             material=text_ev.material
             systems=set(text_ev.systems)
             joined=text_ev.raw_text
+            text_ids=text_ev.text_ids;text_source=text_ev.diameter_source
+            if diameter is None and eid in called:
+                # A seta diz de qual tubo é o texto, mesmo longe; o texto ao lado continua na frente.
+                diameter,text_id,raw=called[eid];text_source='leader_text'
+                joined=' | '.join(t for t in (joined,raw) if t);text_ids=(*text_ids,text_id)
 
             component_count=0
             for pt in _entity_points(entity):
@@ -220,11 +233,13 @@ class MepEvidenceEngine:
             profile=_explicit_profile(entity,semantic)
             has_system_text=semantic.system in systems
             has_vertical_text=text_ev.vertical_directive is not None
-            if diameter or own_diam or has_system_text or has_vertical_text or component_count or profile or ext:
+            if diameter or own_diam or has_system_text or has_vertical_text or component_count or ext:
+                written.add(eid)
+            if eid in written or profile:
                 direct_seed.add(eid)
             facts[eid]=(
                 diameter or own_diam,material,joined or None,systems,component_count,profile,ext,
-                text_ev.diameter_source,text_ev.height_m,text_ev.elevation_m,text_ev.vertical_directive,text_ev.text_ids,text_ev.anchor_x,text_ev.anchor_y,
+                text_source,text_ev.height_m,text_ev.elevation_m,text_ev.vertical_directive,text_ids,text_ev.anchor_x,text_ev.anchor_y,
             )
 
         seeded=set(direct_seed)
@@ -236,36 +251,12 @@ class MepEvidenceEngine:
                     seeded.add(other)
                     q.append(other)
 
-        # Detect local stair/tread-like line patterns: many short, parallel, similarly-sized
-        # segments with regular spacing. Strong direct evidence may override this negative
-        # signal, but a layer name alone never can.
-        repetitive=set()
-        groups=defaultdict(list)
-        for eid in line_ids:
-            e=by_id[eid]
-            if not isinstance(e,CadLine):
-                continue
-            dx=e.end.x-e.start.x;dy=e.end.y-e.start.y;length=math.hypot(dx,dy)
-            if length<=0 or length>3.0:
-                continue
-            angle=(math.atan2(dy,dx)%math.pi)
-            angle_bucket=round(angle/math.radians(5))
-            ux,uy=dx/length,dy/length
-            mx=(e.start.x+e.end.x)/2;my=(e.start.y+e.end.y)/2
-            along=mx*ux+my*uy
-            normal=-mx*uy+my*ux
-            groups[(e.layer.upper(),angle_bucket,round(length/.10),round(along/3.0))].append((eid,normal))
-        for vals in groups.values():
-            if len(vals)<5:
-                continue
-            ordered=sorted(v for _,v in vals)
-            gaps=[b-a for a,b in zip(ordered,ordered[1:]) if .05<=b-a<=.50]
-            if len(gaps)<4:
-                continue
-            mean=sum(gaps)/len(gaps)
-            variance=sum((g-mean)**2 for g in gaps)/len(gaps)
-            if mean>0 and math.sqrt(variance)/mean<=.35:
-                repetitive.update(eid for eid,_ in vals if eid not in direct_seed)
+        # Degrau, grelha e hachura: muitos traços paralelos com o mesmo passo e soltos da rede.
+        # A camada sozinha não os salva; bitola, texto do sistema ou conexão na própria linha sim.
+        repetitive=regular_strokes({eid:shape for eid,shape in shapes.items() if isinstance(by_id[eid],CadLine)},keep=written)
+        # Bitola ou conexão na linha mostram que ela é tubo mesmo perto da legenda.
+        samples-={eid for eid in samples if facts[eid][0] or facts[eid][4]}
+        repetitive|=samples
 
         out={}
         for eid,semantic in base.items():
@@ -301,7 +292,7 @@ class MepEvidenceEngine:
                 )
                 diameter_source='nearby_text' if nearby and diameter is not None else ('explicit_token' if diameter is not None else None)
                 if text_diameter_source and nearby and diameter is not None:
-                    diameter_source='nearby_text'
+                    diameter_source='leader_text' if text_diameter_source=='leader_text' else 'nearby_text'
                 if profile:
                     strong+=2;score+=.20;reasons.append('explicit_cad_profile')
                 if diameter is not None:
@@ -323,9 +314,9 @@ class MepEvidenceEngine:
                 if ext:
                     strong+=1;score+=min(.12,.12*ext.confidence);reasons.append(f'external_hint:{ext.source}')
                 if eid in repetitive:
-                    score-=.50;negative.append('repetitive_parallel_pattern')
+                    score-=.50;negative.append('legend_sample' if eid in samples else 'repetitive_parallel_pattern')
 
-                if eid in repetitive and eid not in direct_seed:
+                if eid in repetitive:
                     decision:EvidenceDecision='reject'
                 elif profile and score>=.70:
                     decision='auto_create'

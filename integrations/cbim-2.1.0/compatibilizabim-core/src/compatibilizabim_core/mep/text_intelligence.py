@@ -248,6 +248,22 @@ class TextEvidenceIndex:
             self._facts.append(facts)
             self._points.append(Point(entity.position.x,entity.position.y))
         self._tree=STRtree(self._points) if self._points else None
+        self._owner_distance: dict[str,float]={}
+
+    def assign_to(self, shapes) -> None:
+        """A bitola escrita é do tubo mais perto do texto, não de todos os que passam em volta."""
+        shapes=list(shapes)
+        if not shapes or not self._points:
+            return
+        tree=STRtree(shapes)
+        for text,point in zip(self._texts,self._points):
+            nearest=tree.nearest(point)
+            if nearest is not None:
+                self._owner_distance[text.id]=float(shapes[int(nearest)].distance(point))
+
+    def _owns(self, text: CadText, distance: float) -> bool:
+        nearest=self._owner_distance.get(text.id)
+        return nearest is None or distance <= 1.3*nearest+.05
 
     @property
     def semantic_text_count(self)->int:
@@ -273,7 +289,7 @@ class TextEvidenceIndex:
         systems=[];chosen=[]
         for distance,text,facts in ranked:
             used=False
-            if diameter is None and facts.diameter_mm is not None:
+            if diameter is None and facts.diameter_mm is not None and self._owns(text,distance):
                 diameter=facts.diameter_mm;diameter_source=facts.diameter_source;used=True
             if material is None and facts.material is not None:
                 material=facts.material;used=True

@@ -69,8 +69,8 @@ def result(project):
 def test_three_offices_give_the_same_model(office, tmp_path):
     names = OFFICES[office]
     pipes, walls, fittings = result(convert(drawing(names, tmp_path / 'a.dxf'), setup(names)))
-    # Zero é o trecho sem bitola escrita ao lado dele.
-    assert pipes == [('cold_water', 0, 4), ('cold_water', 25, 5), ('sanitary', 0, 2), ('sanitary', 100, 4)]
+    # Zero é o ramal sem bitola escrita; o trecho depois do joelho segue a do tubo.
+    assert pipes == [('cold_water', 25, 4), ('cold_water', 25, 5), ('sanitary', 0, 2), ('sanitary', 100, 4)]
     assert walls == 2
     assert fittings == [('elbow', 'cold_water'), ('tee', 'sanitary')]
 

@@ -96,6 +96,8 @@ class DisciplineValidationReport(ValidationModel):
     rejected_by_layer: dict[str,int] = Field(default_factory=dict)
     pipe_length_m: float = 0.0
     pipe_length_without_diameter_m: float = 0.0
+    # Bitola que veio do trecho vizinho, pelo joelho, e não de um texto ao lado do tubo.
+    pipe_length_diameter_inherited_m: float = 0.0
     pipes_without_diameter_by_layer: dict[str,int] = Field(default_factory=dict)
     networks: list[NetworkSummary] = Field(default_factory=list)
     scale: ScaleAssessment | None = None

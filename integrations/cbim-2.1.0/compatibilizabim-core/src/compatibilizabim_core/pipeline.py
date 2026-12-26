@@ -10,6 +10,7 @@ from .profiles import CadProfile, CadProfileEngine, observed_brazil_mep_profile
 from .mep import FireRecognizer, HydraulicRecognizer, MEPNetworkReconstructor, MEPZReconstructor, ZReconstructionConfig
 from .mep.connections import PipeConnector
 from .mep.pipe_runs import bridge_drawn_gaps
+from .mep.pipe_shapes import carry_diameters, curves_to_paths, merge_double_lines
 from .catalog import BrazilianCatalog,CatalogAdvisor,CatalogEnricher,load_brazil_seed
 from .connectivity import MEPConnectivityEngine
 from .intelligence import RecognitionIntelligence
@@ -51,7 +52,7 @@ class CADToCBIMPipeline:
             source=self.profiles.apply(source,observed_brazil_mep_profile())
         if profile:
             source=self.profiles.apply(source,profile)
-        t=perf_counter();self._emit(progress,'geometry','start',None,input_entities=len(source.entities));cad=self.geometry.process(source,expand_inserts=False);cad=bridge_drawn_gaps(cad) if include_hydraulic or include_fire else cad;self._emit(progress,'geometry','done',perf_counter()-t,output_entities=len(cad.entities))
+        t=perf_counter();self._emit(progress,'geometry','start',None,input_entities=len(source.entities));cad=self.geometry.process(source,expand_inserts=False);cad=bridge_drawn_gaps(curves_to_paths(cad)) if include_hydraulic or include_fire else cad;self._emit(progress,'geometry','done',perf_counter()-t,output_entities=len(cad.entities))
         t=perf_counter();self._emit(progress,'topology','start');topo=self.topology.build(cad,progress=progress);self._emit(progress,'topology','done',perf_counter()-t,nodes=len(topo.nodes),edges=len(topo.edges))
         t=perf_counter();self._emit(progress,'architecture','start');project=self.architecture.recognize(cad,topo,project_name=project_name,progress=progress);self._emit(progress,'architecture','done',perf_counter()-t,elements=len(project.elements))
         t=perf_counter();project=self.levels.apply(project,levels);project=self.structure.enrich(project,cad,progress=progress);project=self.levels.apply(project,levels);self._emit(progress,'levels_structure','done',perf_counter()-t,elements=len(project.elements))
@@ -60,7 +61,7 @@ class CADToCBIMPipeline:
         if include_fire:
             t=perf_counter();self._emit(progress,'fire_recognition','start');project=self.fire.recognize(cad,project);self._emit(progress,'fire_recognition','done',perf_counter()-t,elements=len(project.elements))
         if include_hydraulic or include_fire:
-            t=perf_counter();project,joints=self.pipe_connector.connect(cad,project);self._emit(progress,'pipe_connections','done',perf_counter()-t,joined=joints.joined_ends,tees=joints.tees,boxes=joints.boxes)
+            t=perf_counter();project,joints=self.pipe_connector.connect(cad,merge_double_lines(project));project=carry_diameters(project);self._emit(progress,'pipe_connections','done',perf_counter()-t,joined=joints.joined_ends,tees=joints.tees,boxes=joints.boxes)
         t=perf_counter();project=self.levels.align(self.levels.apply(project,levels),levels)
         z_engine=self.z_reconstruction if project_datum_elevation_m is None else MEPZReconstructor(ZReconstructionConfig(project_datum_elevation_m=project_datum_elevation_m))
         project,z_report=z_engine.reconstruct(project)
