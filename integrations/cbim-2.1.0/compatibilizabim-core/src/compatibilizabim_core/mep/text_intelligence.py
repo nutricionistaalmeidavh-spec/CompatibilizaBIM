@@ -10,13 +10,17 @@ from shapely.geometry import LineString, Point
 from shapely.strtree import STRtree
 
 from ..cad.model import CadDocument, CadEntity, CadInsert, CadLine, CadPolyline, CadText
+from ..cad.text import decode_cad_text
 
 
 _METRIC_DIAM_RE = re.compile(
-    r'(?:\bDN|\bDIA(?:M(?:ETRO)?)?\b|Ø|\bD\s*=)\s*[-_:]?\s*(\d{1,4}(?:[.,]\d+)?)\s*(MM|CM|M)?',
+    r'(?:\bDN|\bDIA(?:M(?:ETRO)?)?\b|Ø|\bD\s*=)\s*[-_:]?\s*'
+    # Ø2", Ø1 1/2" e Ø1.1/4" são polegadas; quem lê é a regra de polegadas, logo abaixo.
+    r'(?!\d+(?:[.,]\d+)?\s*["”″])(?!(?:\d+[\s.]+)?\d+\s*/\s*\d+)'
+    r'(\d{1,4}(?:[.,]\d+)?)(?:\s*(MM|CM|M)\b)?',
     re.IGNORECASE,
 )
-_INCH_FRACTION_RE = re.compile(r'(?:(\d+)\s+)?(\d+)\s*/\s*(\d+)\s*["”″]')
+_INCH_FRACTION_RE = re.compile(r'(?:(\d+)[\s.]+)?(\d+)\s*/\s*(\d+)\s*["”″]')
 _INCH_DECIMAL_RE = re.compile(r'(?<![\d/])(\d+(?:[.,]\d+)?)\s*["”″]')
 _HEIGHT_RE = re.compile(
     r'\b(?:H|ALT(?:URA)?)\s*[:=]?\s*([+-]?\d+(?:[.,]\d+)?)\s*(MM|CM|M)?\b',
@@ -91,7 +95,8 @@ class AssociatedTextEvidence:
 
 def _plain(value: str) -> str:
     normalized = unicodedata.normalize('NFKD', value or '')
-    return ''.join(ch for ch in normalized if not unicodedata.combining(ch)).upper().strip()
+    # O MTEXT quebra linha entre o sistema e a bitola; para as regras é o mesmo texto.
+    return ' '.join(''.join(ch for ch in normalized if not unicodedata.combining(ch)).upper().split())
 
 
 def _decimal(value: str) -> float:
@@ -154,7 +159,7 @@ def _vertical_directive(plain: str) -> str | None:
 
 
 def parse_text_facts(text: str) -> ParsedTextFacts:
-    raw=text or ''
+    raw=decode_cad_text(text)
     plain=_plain(raw)
     diameter_mm=None
     diameter_source=None

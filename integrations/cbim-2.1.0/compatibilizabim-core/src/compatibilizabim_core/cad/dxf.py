@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from pathlib import Path
 from uuid import uuid4
 
@@ -7,9 +8,10 @@ import ezdxf
 from ezdxf import path as ezpath, units
 
 from .model import (
-    CadArc, CadBlock, CadCircle, CadDocument, CadEntity, CadInsert, CadLine,
+    CadArc, CadBlock, CadCircle, CadDimension, CadDocument, CadEntity, CadInsert, CadLine,
     CadPoint, CadPolyline, CadSpline, CadText,
 )
+from .text import decode_cad_text
 
 
 def _entity_id(entity) -> str:
@@ -51,9 +53,11 @@ class DXFImporter:
             entities=entities,
             blocks=blocks,
             layers=layers,
+            dimensions=self._dimensions(doc.modelspace(), scale),
             metadata={
                 "dxf_version": str(doc.dxfversion),
                 "original_insunits": int(doc.units),
+                "unit_name": units.unit_name(int(doc.units)) if int(doc.units) else "Unitless",
                 "scale_to_m": scale,
             },
         )
@@ -89,10 +93,32 @@ class DXFImporter:
                     zscale=float(getattr(entity.dxf, "zscale", 1.0) or 1.0),
                 ))
             elif kind == "TEXT":
-                result.append(CadText(id=eid, layer=layer, text=str(entity.dxf.text), position=self._point(entity.dxf.insert, scale), height=float(getattr(entity.dxf, "height", 0.0) or 0.0) * scale or None, rotation_deg=float(getattr(entity.dxf, "rotation", 0.0) or 0.0)))
+                result.append(CadText(id=eid, layer=layer, text=decode_cad_text(str(entity.dxf.text), mtext=False), position=self._point(entity.dxf.insert, scale), height=float(getattr(entity.dxf, "height", 0.0) or 0.0) * scale or None, rotation_deg=float(getattr(entity.dxf, "rotation", 0.0) or 0.0)))
             elif kind == "MTEXT":
-                result.append(CadText(id=eid, layer=layer, text=entity.plain_text(), position=self._point(entity.dxf.insert, scale), height=float(getattr(entity.dxf, "char_height", 0.0) or 0.0) * scale or None, rotation_deg=0.0))
+                result.append(CadText(id=eid, layer=layer, text=decode_cad_text(entity.text, mtext=True), position=self._point(entity.dxf.insert, scale), height=float(getattr(entity.dxf, "char_height", 0.0) or 0.0) * scale or None, rotation_deg=0.0))
         return result
+
+    def _dimensions(self, space, scale: float) -> list[CadDimension]:
+        rows = []
+        for entity in space.query("DIMENSION"):
+            # Só cotas lineares e alinhadas medem uma distância entre dois pontos.
+            if entity.dimtype not in (0, 1):
+                continue
+            try:
+                measured = float(entity.get_measurement())
+                factor = float(entity.override().get("dimlfac", 1.0) or 1.0)
+            except (TypeError, ValueError, AttributeError):
+                continue
+            if not math.isfinite(measured) or measured <= 0:
+                continue
+            written = decode_cad_text(str(entity.dxf.get("text", "") or ""), mtext=True).strip()
+            automatic = f"{measured * abs(factor):.4g}"
+            text = written.replace("<>", automatic) if written else automatic
+            rows.append(CadDimension(
+                id=_entity_id(entity), layer=str(entity.dxf.layer), text=text, measured_m=measured * scale,
+                start=self._point(entity.dxf.defpoint2, scale), end=self._point(entity.dxf.defpoint3, scale),
+            ))
+        return rows
 
     def _polyline(self, entity, eid: str, layer: str, scale: float) -> list[CadEntity]:
         # Bulged LWPOLYLINE segments are flattened so curved geometry is not silently lost.
