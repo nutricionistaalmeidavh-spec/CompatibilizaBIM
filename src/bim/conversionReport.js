@@ -1,0 +1,40 @@
+/** Textos da conversão CAD: o que o programa fez, o que ficou de fora e o que falta conferir. */
+
+const number=(value,digits=1)=>Number(value||0).toLocaleString('pt-BR',{maximumFractionDigits:digits});
+const percent=value=>number(100*Number(value||0))+'%';
+
+export function parseMeasure(text){
+  const value=Number(String(text??'').trim().replace(/\.(?=\d{3}(?:\D|$))(?=.*,)/g,'').replace(',','.'));
+  return Number.isFinite(value)&&value>0?value:null;
+}
+
+/** Mostra a consequência da medida antes de a pessoa confirmar. */
+export function previewScale(assessment,drawingUnits,realM){
+  const units=parseMeasure(drawingUnits),real=parseMeasure(realM);
+  if(!units||!real)return null;
+  const scaleToM=real/units,ratio=scaleToM/Number(assessment?.scale_to_m||1);
+  const keepsDeclared=Math.abs(ratio-1)<=.01;
+  const extent=assessment?.extent_m?assessment.extent_m*(keepsDeclared?1:ratio):null;
+  return {drawingUnits:units,realM:real,keepsDeclared,extentM:extent,
+    text:(keepsDeclared?'A medida confirma a unidade do arquivo.':'O desenho será multiplicado por '+number(ratio,4)+'.')
+      +(extent?' Ele terá '+number(extent,2)+' m de ponta a ponta.':'')};
+}
+
+const layers=counts=>Object.entries(counts||{}).sort((a,b)=>b[1]-a[1]);
+
+/** Convertido e conferido nunca aparecem somados: o primeiro é do programa, o segundo é de uma pessoa. */
+export function conversionSummary(report){
+  const left=layers(report?.candidate_by_layer),rejected=layers(report?.rejected_by_layer),unsized=layers(report?.pipes_without_diameter_by_layer);
+  const lines=[
+    'Convertidos: '+number(report?.relevant_elements,0)+' elementos',
+    'Conferidos por uma pessoa: '+number(report?.human_reviewed_count,0)+' ('+percent(report?.human_reviewed_rate)+')'
+  ];
+  if(report?.eligible_source_entities)lines.push('Peças do desenho que viraram elemento: '+percent(report.recognition_rate));
+  if(report?.pipe_length_m)lines.push('Tubos sem bitola escrita no desenho: '+number(report.pipe_length_without_diameter_m)+' m de '+number(report.pipe_length_m)+' m');
+  const list=(title,rows)=>rows.length?{title,rows:rows.map(([layer,count])=>({layer:layer||'(sem camada)',count}))}:null;
+  return {lines,lists:[
+    list('Podem ser peças, mas faltou evidência para criar',left),
+    list('Recusadas por parecerem hachura ou escada',rejected),
+    list('Trechos sem bitola, por camada',unsized)
+  ].filter(Boolean)};
+}

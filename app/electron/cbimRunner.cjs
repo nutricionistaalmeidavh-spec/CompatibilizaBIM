@@ -9,6 +9,8 @@ const activeConversions = new Set();
 
 // Mesmo código de compatibilizabim_core.validation.cli: sem IfcOpenShell não há IFC.
 const IFC_WRITER_UNAVAILABLE = 4;
+// Desenho lido, mas sem medida conferida: a tela pede a medida e chama de novo.
+const SCALE_NOT_CONFIRMED = 5;
 const DISCIPLINES = new Set(['architecture', 'structure', 'hydraulic', 'fire']);
 
 function parseCadRequest(input) {
@@ -25,7 +27,18 @@ function parseCadRequest(input) {
   if (!bytes.length || bytes.toString('base64') !== encoded)
     throw new TypeError('Conteúdo CAD não corresponde à codificação informada.');
   const filename = path.basename(original).replace(/[^a-zA-Z0-9._-]/g, '_');
-  return { filename, discipline, bytes, format, unitlessScaleToM: input.unitlessScaleToM };
+  return { filename, discipline, bytes, format, unitlessScaleToM: input.unitlessScaleToM,
+    scaleConfirmation: parseScaleConfirmation(input.scaleConfirmation) };
+}
+
+function parseScaleConfirmation(input) {
+  if (input === undefined || input === null) return null;
+  const drawingUnits = Number(input.drawingUnits), realM = Number(input.realM);
+  const confirmedBy = String(input.confirmedBy || '').trim();
+  if (![drawingUnits, realM].every(value => Number.isFinite(value) && value > 0))
+    throw new TypeError('Informe a medida no CAD e a medida real em metros, as duas maiores que zero.');
+  if (!confirmedBy || confirmedBy.length > 120) throw new TypeError('Informe o nome de quem conferiu a medida.');
+  return { value: drawingUnits + ':' + realM, confirmedBy };
 }
 
 function parseDwgRequest(input) {
@@ -144,10 +157,18 @@ async function convertDwg({ signal, input, documentsDir, appSourceDir, resources
   else if (process.env.CBIM_ACADSHARP_BRIDGE && fs.existsSync(process.env.CBIM_ACADSHARP_BRIDGE)) args.push('--bridge-exe', process.env.CBIM_ACADSHARP_BRIDGE);
   else if (!isPackaged && fs.existsSync(bridgeProject)) args.push('--bridge-project', bridgeProject);
   else throw new Error('Ponte ACadSharp não empacotada ou indisponível para importar DWG.');
+  if (request.scaleConfirmation) args.push(
+    '--confirm-scale', (isDxf ? '' : request.discipline + '=') + request.scaleConfirmation.value,
+    '--scale-confirmed-by', request.scaleConfirmation.confirmedBy);
   onProgress({ stage: 'Importação '+request.format.toUpperCase()+' e reconhecimento CBIM', status: 'running' });
   const result = await runProcess(python, args, { signal, cwd: core, env, logPath, onProgress });
 
   if (result.code === IFC_WRITER_UNAVAILABLE) throw new Error(result.stderr.trim() || 'O IfcOpenShell não está disponível, então nenhum IFC foi gravado.');
+  const scalePath = path.join(outputDir, name + '.scale.json');
+  if (result.code === SCALE_NOT_CONFIRMED && fs.existsSync(scalePath)) {
+    onProgress({ stage: 'Falta confirmar uma medida do desenho', status: 'partial' });
+    return { scalePending: JSON.parse(fs.readFileSync(scalePath, 'utf8')), outputDir };
+  }
   const batchPath = path.join(outputDir, 'validation-batch.json');
   if (!fs.existsSync(batchPath)) {
     throw new Error('Conversão não concluiu. Arquivos preservados em ' + outputDir + '. ' + (result.stderr.trim() || 'Código ' + result.code));
@@ -187,4 +208,4 @@ async function convertDwg({ signal, input, documentsDir, appSourceDir, resources
   };
 }
 
-module.exports = { parseCadRequest, parseDwgRequest, parseCbimBatch, convertDwg, cancelConversion, runCbimProcess };
+module.exports = { parseCadRequest, parseScaleConfirmation, parseDwgRequest, parseCbimBatch, convertDwg, cancelConversion, runCbimProcess };

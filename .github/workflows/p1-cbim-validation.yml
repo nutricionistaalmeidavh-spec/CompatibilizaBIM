@@ -210,6 +210,7 @@ jobs:
           npm run build --prefix app
           npm run preview --prefix app -- --host 127.0.0.1 --port 5173 > /tmp/cbim-vite.log 2>&1 &
           node scripts/qa/reactBrowserSmoke.cjs || { cat /tmp/cbim-vite.log; exit 1; }
+          node scripts/qa/scaleConfirmationSmoke.cjs
       - name: Save React regression screenshots
         uses: actions/upload-artifact@v4
         if: always()
