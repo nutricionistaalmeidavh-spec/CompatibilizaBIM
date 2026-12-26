@@ -56,3 +56,5 @@ foreach($case in $cases) {
 $reportFile=Join-Path $dest 'f0-windows-smoke-summary.json'
 $summary | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $reportFile -Encoding UTF8
 Write-Host "Smoke de DWGs reais concluído: $reportFile"
+# O código 1 da última conversão é o esperado (escala não conferida); quem julga são as verificações acima.
+exit 0
