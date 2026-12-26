@@ -62,6 +62,8 @@ class CadInsert(CadEntityBase):
     xscale: float = 1.0
     yscale: float = 1.0
     zscale: float = 1.0
+    # Atributos preenchidos no bloco (etiqueta -> valor), como a bitola digitada na conexão.
+    attributes: dict[str, str] = Field(default_factory=dict)
 
 
 class CadText(CadEntityBase):
@@ -88,6 +90,13 @@ class CadDimension(CadModel):
     end: CadPoint | None = None
 
 
+class CadLeader(CadModel):
+    """Linha de chamada. O primeiro ponto é a ponta da seta; o último fica junto do texto."""
+    id: str
+    layer: str = "0"
+    points: list[CadPoint] = Field(min_length=2)
+
+
 class CadBlock(CadModel):
     name: str
     base_point: CadPoint = Field(default_factory=lambda: CadPoint(x=0, y=0, z=0))
@@ -103,4 +112,5 @@ class CadDocument(CadModel):
     blocks: dict[str, CadBlock] = Field(default_factory=dict)
     layers: list[str] = Field(default_factory=list)
     dimensions: list[CadDimension] = Field(default_factory=list)
+    leaders: list[CadLeader] = Field(default_factory=list)
     metadata: dict[str, str | int | float | bool | None] = Field(default_factory=dict)
