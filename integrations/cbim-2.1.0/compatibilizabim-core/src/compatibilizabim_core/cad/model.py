@@ -80,6 +80,11 @@ CadEntity = Annotated[
 ]
 
 
+def recognition_layer(entity: CadEntityBase) -> str:
+    """Camada usada para reconhecer: a do desenho, ou a equivalente confirmada para o escritório."""
+    return str(entity.metadata.get('recognition_layer') or entity.layer)
+
+
 class CadDimension(CadModel):
     """Cota do desenho: o que está escrito e quanto a geometria mede. Não vira elemento."""
     id: str

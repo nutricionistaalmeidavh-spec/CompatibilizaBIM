@@ -7,7 +7,7 @@ from collections import defaultdict, deque
 from dataclasses import dataclass
 from typing import Literal
 
-from ..cad.model import CadDocument, CadEntity, CadInsert, CadLine, CadPoint, CadPolyline
+from ..cad.model import CadDocument, CadEntity, CadInsert, CadLine, CadPoint, CadPolyline, recognition_layer
 from .common import fitting_type_from_label
 from .external_predictions import external_semantic_hint
 from .semantics import EQUIPMENT_TOKENS, MepDiscipline, MepSemantic, classify_layer_role, classify_mep_entity
@@ -270,7 +270,7 @@ class MepEvidenceEngine:
         out={}
         for eid,semantic in base.items():
             entity=by_id[eid]
-            role=classify_layer_role(entity.layer)
+            role=classify_layer_role(recognition_layer(entity))
             if role in {'architecture','context','annotation'}:
                 continue
 

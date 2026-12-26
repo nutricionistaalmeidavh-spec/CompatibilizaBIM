@@ -1,5 +1,5 @@
 from __future__ import annotations
-import math
+import json,math
 from collections import defaultdict
 from itertools import product
 from pydantic import BaseModel,ConfigDict,Field
@@ -156,11 +156,16 @@ class MEPConnectivityEngine:
         return networks
     def summarize(self,project:CBIMProject,networks:list[MEPNetwork]|None=None,*,limit:int=100)->list[NetworkSummary]:
         systems={s.id:s for s in project.systems};rows=[]
+        # Os pavimentos foram empilhados; a lista mostra o ponto onde a pessoa vai procurar no desenho.
+        offsets=json.loads(project.metadata.get('storey_offsets_m') or '{}');floors={e.id:offsets[e.storey_id] for e in project.elements if e.storey_id in offsets}
+        def drawn(b):
+            dx,dy=floors.get(b.pipe_ids[0],(0,0)) if b.pipe_ids else (0,0)
+            return b.model_copy(update={'x':round(b.x-dx,4),'y':round(b.y-dy,4)})
         for net in networks if networks is not None else self.build(project):
             system=systems.get(net.system_id);total=sum(e.length for e in net.edges)
             if not net.edges:continue
             rows.append(NetworkSummary(system=(system.classification or '') if system else '',name=system.name if system else 'Sem sistema',pipe_length_m=round(total,3),
-                main_length_m=round(total-sum(b.length_m for b in net.breaks),3),pieces=len(net.breaks)+1,breaks=net.breaks[:limit],break_count=len(net.breaks)))
+                main_length_m=round(total-sum(b.length_m for b in net.breaks),3),pieces=len(net.breaks)+1,breaks=[drawn(b) for b in net.breaks[:limit]],break_count=len(net.breaks)))
         return sorted(rows,key=lambda r:-r.pipe_length_m)
     def enrich_relations(self,project:CBIMProject)->CBIMProject:
         p=project.model_copy(deep=True);existing={(r.type,r.from_id,r.to_id) for r in p.relations}

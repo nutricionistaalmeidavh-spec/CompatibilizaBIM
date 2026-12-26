@@ -16,7 +16,7 @@ from cbim_sdk.models import Equipment, Fitting, Pipe, Point3D, SourceRef
 from shapely.geometry import LineString, Point, box
 from shapely.strtree import STRtree
 
-from ..cad.model import CadDocument, CadInsert
+from ..cad.model import CadDocument, CadInsert, recognition_layer
 from ..geometry.footprint import BlockFootprints
 from .semantics import classify_layer_role, is_box_block
 
@@ -126,7 +126,7 @@ class PipeConnector:
         boxed: set[tuple[str, bool]] = set()
         rows, total = [], 0
         for insert in inserts.values():
-            if not is_box_block(insert.block_name) or classify_layer_role(insert.layer) in {'annotation', 'architecture', 'context'}:
+            if not is_box_block(insert.block_name) or classify_layer_role(recognition_layer(insert)) in {'annotation', 'architecture', 'context'}:
                 continue
             bounds = footprints.of(insert)
             if not bounds:

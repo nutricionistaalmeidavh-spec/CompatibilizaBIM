@@ -6,7 +6,7 @@ from shapely.strtree import STRtree
 from shapely.ops import nearest_points
 from cbim_sdk import CBIMProject
 from cbim_sdk.models import Beam,Opening,Point3D,Slab,SourceRef
-from ..cad.model import CadDocument,CadCircle,CadLine,CadPolyline
+from ..cad.model import CadDocument,CadCircle,CadLine,CadPolyline,recognition_layer
 
 def tag(s,*tokens):return any(t in s.upper() for t in tokens)
 def parallel(a,b):
@@ -18,7 +18,7 @@ class StructuralConfig:
 class StructuralRecognizer:
     def __init__(self,config:StructuralConfig=StructuralConfig()):self.config=config
     def enrich(self,project:CBIMProject,document:CadDocument,progress=None)->CBIMProject:
-        cfg=self.config;adds=[];used=set();lines=[e for e in document.entities if isinstance(e,CadLine) and tag(e.layer,'BEAM','VIGA')]
+        cfg=self.config;adds=[];used=set();lines=[e for e in document.entities if isinstance(e,CadLine) and tag(recognition_layer(e),'BEAM','VIGA')]
         geoms=[LineString([(e.start.x,e.start.y),(e.end.x,e.end.y)]) for e in lines];candidate_pairs=0
         if geoms:
             tree=STRtree(geoms);seen=set()
@@ -34,12 +34,12 @@ class StructuralRecognizer:
                     adds.append(Beam(start=Point3D(x=base.start.x+sx,y=base.start.y+sy),end=Point3D(x=base.end.x+sx,y=base.end.y+sy),width=width,height=cfg.beam_default_height,confidence=.90,source_refs=[SourceRef(source_id=document.source_id,entity_id=a.id,layer=a.layer),SourceRef(source_id=document.source_id,entity_id=b.id,layer=b.layer)],properties={'structural':True}));used|={a.id,b.id}
         if progress:progress('structure_beam_candidates','done',None,{'beam_lines':len(lines),'candidate_pairs':candidate_pairs,'beams':sum(isinstance(e,Beam) for e in adds)})
         for e in document.entities:
-            if isinstance(e,CadPolyline) and e.closed and tag(e.layer,'SLAB','LAJE','FOUNDATION','FUND','SAPATA','RADIER'):
+            if isinstance(e,CadPolyline) and e.closed and tag(recognition_layer(e),'SLAB','LAJE','FOUNDATION','FUND','SAPATA','RADIER'):
                 pts=[Point3D(x=p.x,y=p.y) for p in e.points]
                 if len(pts)>=3:
-                    role='foundation' if tag(e.layer,'FOUNDATION','FUND','SAPATA','RADIER') else 'slab';thick=cfg.foundation_default_thickness if role=='foundation' else cfg.slab_default_thickness
+                    role='foundation' if tag(recognition_layer(e),'FOUNDATION','FUND','SAPATA','RADIER') else 'slab';thick=cfg.foundation_default_thickness if role=='foundation' else cfg.slab_default_thickness
                     adds.append(Slab(boundary=pts,thickness=thick,confidence=.95,source_refs=[SourceRef(source_id=document.source_id,entity_id=e.id,layer=e.layer)],properties={'structural':True,'structural_role':role}))
-            elif isinstance(e,CadCircle) and tag(e.layer,'OPENING','ABERT'):
+            elif isinstance(e,CadCircle) and tag(recognition_layer(e),'OPENING','ABERT'):
                 adds.append(Opening(position=Point3D(x=e.center.x,y=e.center.y),width=2*e.radius,height=cfg.opening_default_height,depth=2*e.radius,confidence=.90,source_refs=[SourceRef(source_id=document.source_id,entity_id=e.id,layer=e.layer)],properties={'shape':'circular'}))
         data=project.model_dump(mode='python',exclude_computed_fields=True);data['elements']=[e.model_dump(mode='python',exclude={'length'}) for e in project.elements+adds]
         return CBIMProject.model_validate(data)

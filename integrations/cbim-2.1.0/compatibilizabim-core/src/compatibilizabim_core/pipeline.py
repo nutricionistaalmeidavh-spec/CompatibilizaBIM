@@ -61,7 +61,7 @@ class CADToCBIMPipeline:
             t=perf_counter();self._emit(progress,'fire_recognition','start');project=self.fire.recognize(cad,project);self._emit(progress,'fire_recognition','done',perf_counter()-t,elements=len(project.elements))
         if include_hydraulic or include_fire:
             t=perf_counter();project,joints=self.pipe_connector.connect(cad,project);self._emit(progress,'pipe_connections','done',perf_counter()-t,joined=joints.joined_ends,tees=joints.tees,boxes=joints.boxes)
-        t=perf_counter();project=self.levels.apply(project,levels)
+        t=perf_counter();project=self.levels.align(self.levels.apply(project,levels),levels)
         z_engine=self.z_reconstruction if project_datum_elevation_m is None else MEPZReconstructor(ZReconstructionConfig(project_datum_elevation_m=project_datum_elevation_m))
         project,z_report=z_engine.reconstruct(project)
         self._emit(progress,'mep_z_reconstruction','done',perf_counter()-t,direct=z_report.direct_resolved,propagated=z_report.propagated,vertical=z_report.vertical_resolved,unresolved=z_report.unresolved,conflicting=z_report.conflicting)

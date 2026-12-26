@@ -3,6 +3,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..connectivity.engine import NetworkSummary
+from ..layers.setup import DrawingSetup
 from ..cad.scale import ScaleAssessment, ScaleConfirmation
 
 Discipline = Literal['architecture','structure','hydraulic','fire']
@@ -30,6 +31,12 @@ class ValidationCase(ValidationModel):
     thresholds: ValidationThresholds = Field(default_factory=ValidationThresholds)
     resolve_xrefs: bool = True
     scale_confirmation: ScaleConfirmation | None = None
+    setup: DrawingSetup | None = None
+
+class StoreySummary(ValidationModel):
+    name: str
+    elevation_m: float
+    elements: int = 0
 
 class DisciplineValidationReport(ValidationModel):
     case_name: str
@@ -92,6 +99,12 @@ class DisciplineValidationReport(ValidationModel):
     pipes_without_diameter_by_layer: dict[str,int] = Field(default_factory=dict)
     networks: list[NetworkSummary] = Field(default_factory=list)
     scale: ScaleAssessment | None = None
+    # Camadas e pavimentos confirmados na tela.
+    setup_confirmed_by: str | None = None
+    setup_layer_count: int = 0
+    ignored_by_setup: int = 0
+    outside_storeys: int = 0
+    storeys: list[StoreySummary] = Field(default_factory=list)
     # O que veio do desenho além de linhas; zero em tudo indica a leitura simplificada do DWG.
     read_via_dxf: bool = False
     dimension_count: int = 0

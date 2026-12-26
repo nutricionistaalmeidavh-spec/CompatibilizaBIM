@@ -5,7 +5,7 @@ import unicodedata
 from dataclasses import dataclass
 from typing import Literal
 
-from ..cad.model import CadEntity, CadInsert, CadLine, CadPolyline
+from ..cad.model import CadEntity, CadInsert, CadLine, CadPolyline, recognition_layer
 
 MepDiscipline = Literal['hydraulic', 'fire']
 MepTarget = Literal['pipe', 'fitting', 'equipment', 'ignore']
@@ -78,9 +78,9 @@ def classify_mep_entity(entity: CadEntity) -> MepSemantic | None:
     Exact conventions are intentionally conservative. They encode patterns observed in a
     real hydraulic/fire DWG and coexist with the older generic token recognizers.
     """
-    layer = _plain(entity.layer)
+    layer = _plain(recognition_layer(entity))
     block = _plain(getattr(entity, 'block_name', ''))
-    role=classify_layer_role(entity.layer)
+    role=classify_layer_role(recognition_layer(entity))
     if role in {'annotation','architecture','context'}:
         return None
     profile_target=str(entity.metadata.get('semantic_target',''))
@@ -136,7 +136,7 @@ def classify_mep_entity(entity: CadEntity) -> MepSemantic | None:
 
 
 def is_annotation_entity(entity: CadEntity) -> bool:
-    return _plain(entity.layer) in {_plain(x) for x in ANNOTATION_LAYERS}
+    return _plain(recognition_layer(entity)) in {_plain(x) for x in ANNOTATION_LAYERS}
 
 
 def mep_candidate(entity: CadEntity, discipline: MepDiscipline) -> bool:

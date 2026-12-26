@@ -81,7 +81,7 @@ class MEPNetworkReconstructor:
                 elif self.angle_tol < ang < 180-self.angle_tol:
                     ftype='elbow';elbows+=1
             if ftype:
-                new.append(Fitting(position=Point3D(x=anchor.x,y=anchor.y,z=anchor.z),fitting_type=ftype,nominal_diameter=dmax,system_id=sid,confidence=.93 if ftype in {'elbow','tee','cross'} else .88,properties=props))
+                new.append(Fitting(position=Point3D(x=anchor.x,y=anchor.y,z=anchor.z),fitting_type=ftype,nominal_diameter=dmax,system_id=sid,storey_id=items[0][0].storey_id,confidence=.93 if ftype in {'elbow','tee','cross'} else .88,properties=props))
         p.elements.extend(new)
         p.metadata['network_reconstruction_segmented_path_count']=segmented_paths
         p.metadata['network_reconstruction_elbow_count']=elbows

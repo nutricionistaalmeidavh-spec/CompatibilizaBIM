@@ -12,7 +12,7 @@ import {listarProjetosBim,buscarProjetoBim,vincularProjetoBimObra,criarProjetoBi
 import {criarModeloBim,detectarConflitosBim,validarCabecalhoIfc} from '../../../../src/bim/compatibility.js';
 import {executarAnaliseBim,formatoModeloBim} from '../../../../src/bim/p0Workflow.js';
 import {conversionSummary} from '../../../../src/bim/conversionReport.js';
-import {ScaleConfirmationPanel} from './ScaleConfirmationPanel';
+import {ScaleConfirmationPanel,type DrawingAnswers,type DrawingConfirmation} from './ScaleConfirmationPanel';
 import {criarManifestoViewer,gerarViewerFederadoHtml} from '../../../../src/bim/viewer.js';
 
 const runtime=()=> (globalThis as any).engineeringStorage?.bim;
@@ -29,7 +29,8 @@ export function BimPage({db,obraId,version,onChange,studyId='',onSelectStudy,tar
   const [busy,setBusy]=React.useState(false);
   const [message,setMessage]=React.useState('');
   const [error,setError]=React.useState('');
-  const [scalePending,setScalePending]=React.useState<{file:File;assessment:any}|null>(null);
+  const [scalePending,setScalePending]=React.useState<{file:File;assessment:any;survey:any;answers?:DrawingAnswers|null}|null>(null);
+  const [converted,setConverted]=React.useState<{file:File;assessment:any;survey:any;answers:DrawingAnswers}|null>(null);
   const [conversion,setConversion]=React.useState<ReturnType<typeof conversionSummary>|null>(null);
   const [fileQuery,setFileQuery]=React.useState('');
   const [jobId,setJobId]=React.useState('');
@@ -87,10 +88,10 @@ export function BimPage({db,obraId,version,onChange,studyId='',onSelectStudy,tar
     }
     setMessage('Visualizador gerado pelo motor existente.');
   });
-  const convert=async(file:File|null,scaleConfirmation?:{drawingUnits:number;realM:number;confirmedBy:string})=>{
+  const convert=async(file:File|null,confirmation?:DrawingConfirmation)=>{
     if(!file)return;
-    setConversion(null);
-    if(!scaleConfirmation)setScalePending(null);
+    setConversion(null);setConverted(null);
+    if(!confirmation)setScalePending(null);
     await run(async()=>{
       const bim=runtime();
       if(!bim?.convertDwgBase64)throw Error('A conversão DWG necessita do Electron.');
@@ -98,14 +99,15 @@ export function BimPage({db,obraId,version,onChange,studyId='',onSelectStudy,tar
       if(format!=='dwg'&&format!=='dxf')throw Error('A conversão CAD aceita somente DWG ou DXF.');
       const off=bim.onProgress?.((p:any)=>{if(p.jobId)setJobId(p.jobId);setProgress(p.stage||'Processando');});
       let result;
-      try{result=await bim.convertDwgBase64({name:file.name,base64:await toBase64(file),discipline,scaleConfirmation});}
+      try{result=await bim.convertDwgBase64({name:file.name,base64:await toBase64(file),discipline,scaleConfirmation:confirmation?.scale,drawingSetup:confirmation?.setup||undefined});}
       finally{setJobId('');off?.();setProgress('');}
-      if(result?.scalePending){setScalePending({file,assessment:result.scalePending});return;}
+      if(result?.scalePending){setScalePending({file,assessment:result.scalePending,survey:result.survey});return;}
       setScalePending(null);
       if(!result?.report?.ifc_sanity_passed)throw Error('Conversor não validou o IFC; nenhuma conclusão será registrada.');
       if(result.ifcBase64&&project)salvarModeloBimProjeto(db,project.id,{nome:result.ifcName,arquivoNome:result.ifcName,arquivoHash:await sha256Identity(Uint8Array.from(atob(result.ifcBase64),c=>c.charCodeAt(0))),arquivoBase64:result.ifcBase64,disciplina:discipline,elementos:[]});
       const report=result.report;
       setConversion(conversionSummary(report));
+      if(confirmation&&scalePending)setConverted({file,assessment:scalePending.assessment,survey:scalePending.survey,answers:confirmation.answers});
       const summary=[
         format.toUpperCase()+' convertido · '+(report.ifcopenshell_valid===true?'Esquema IFC validado':'Verificação básica IFC'),
         'Importação: '+(100*report.import_coverage).toFixed(1)+'%',
@@ -132,10 +134,11 @@ export function BimPage({db,obraId,version,onChange,studyId='',onSelectStudy,tar
     {project&&step==='Estudo'&&<div className="cbim-react-panel"><h2>{project.nome} · {models.length} modelos</h2>
       <div className="cbim-react-form-grid"><label>Disciplina<select value={discipline} onChange={e=>setDiscipline(e.target.value)}><option value="hydraulic">Hidráulica</option><option value="structure">Estrutura</option><option value="architecture">Arquitetura</option><option value="fire">Incêndio</option></select></label>
         <label>Importar IFC / CBIM JSON<input disabled={busy} type="file" accept=".ifc,.json,.cbim.json" onChange={e=>{void importFile(e.target.files?.[0]||null);e.target.value='';}}/></label>
-        <label>Converter CAD (DWG / DXF)<input disabled={busy} type="file" accept=".dwg,.dxf" onChange={e=>{void convert(e.target.files?.[0]||null);e.target.value='';}}/></label></div><p className="studio-muted">Selecione a disciplina antes da importação. DWG usa ACadSharp e DXF usa ezdxf. A unidade gravada no arquivo não basta: antes de converter, o app pede uma medida conferida por você. XREFs ausentes são diagnosticados; o original e o relatório ficam no job local.</p>
-      {scalePending&&<ScaleConfirmationPanel fileName={scalePending.file.name} assessment={scalePending.assessment} busy={busy} onCancel={()=>setScalePending(null)} onConfirm={value=>{void convert(scalePending.file,value);}}/>}
-      {conversion&&<div className="cbim-react-panel" aria-label="Resultado da conversão"><h3>O que foi convertido e o que ficou de fora</h3><ul>{conversion.lines.map(line=><li key={line}>{line}</li>)}</ul>
-        {conversion.networks.map(net=>net.whole?<p key={net.name}>{net.text}</p>:<details key={net.name}><summary>{net.text}</summary><p>As coordenadas são as do desenho, já em metros.</p><ul>{net.breaks.map((item,index)=><li key={index}>{item.text}</li>)}</ul>{net.hidden>0&&<p>Mais {net.hidden} no relatório de validação.</p>}</details>)}
+        <label>Converter CAD (DWG / DXF)<input disabled={busy} type="file" accept=".dwg,.dxf" onChange={e=>{void convert(e.target.files?.[0]||null);e.target.value='';}}/></label></div><p className="studio-muted">Selecione a disciplina antes da importação. DWG usa ACadSharp e DXF usa ezdxf. A unidade gravada no arquivo não basta: antes de converter, o app pede uma medida conferida por você e mostra as camadas e os pavimentos que entendeu. XREFs ausentes são diagnosticados; o original e o relatório ficam no job local.</p>
+      {scalePending&&<ScaleConfirmationPanel fileName={scalePending.file.name} assessment={scalePending.assessment} survey={scalePending.survey} answers={scalePending.answers} busy={busy} onCancel={()=>setScalePending(null)} onConfirm={value=>{void convert(scalePending.file,value);}}/>}
+      {conversion&&<div className="cbim-react-panel" aria-label="Resultado da conversão"><h3>O que foi convertido e o que ficou de fora</h3>
+        {converted&&<button type="button" disabled={busy} onClick={()=>{setScalePending(converted);setConversion(null);}}>Mudar camadas ou pavimentos e converter de novo</button>}<ul>{conversion.lines.map(line=><li key={line}>{line}</li>)}</ul>
+        {conversion.networks.map(net=>net.whole?<p key={net.name}>{net.text}</p>:<details key={net.name}><summary>{net.text}</summary><p>As coordenadas são as que o CAD mostra.</p><ul>{net.breaks.map((item,index)=><li key={index}>{item.text}</li>)}</ul>{net.hidden>0&&<p>Mais {net.hidden} no relatório de validação.</p>}</details>)}
         {conversion.lists.map(list=><details key={list.title}><summary>{list.title}: {list.rows.reduce((sum,row)=>sum+row.count,0)}</summary><ul>{list.rows.map(row=><li key={row.layer}>{row.layer}: {row.count}</li>)}</ul></details>)}</div>}
       <label>Explorar modelos do estudo<input type="search" aria-label="Buscar modelos do estudo" value={fileQuery}
         onChange={e=>setFileQuery(e.target.value)} placeholder="Nome, revisão, disciplina ou arquivo"/></label>
