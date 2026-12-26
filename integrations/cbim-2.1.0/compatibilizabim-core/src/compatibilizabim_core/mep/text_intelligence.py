@@ -14,7 +14,7 @@ from ..cad.text import decode_cad_text
 
 
 _METRIC_DIAM_RE = re.compile(
-    r'(?:\bDN|\bDIA(?:M(?:ETRO)?)?\b|Ø|\bD\s*=)\s*[-_:]?\s*'
+    r'(?:(?<![A-Z])DN|(?<![A-Z])DI[AÂ](?:M(?:ETRO)?)?(?![A-Z])|Ø|\bD\s*=)\s*[-_:]?\s*'
     # Ø2", Ø1 1/2" e Ø1.1/4" são polegadas; quem lê é a regra de polegadas, logo abaixo.
     r'(?!\d+(?:[.,]\d+)?\s*["”″])(?!(?:\d+[\s.]+)?\d+\s*/\s*\d+)'
     r'(\d{1,4}(?:[.,]\d+)?)(?:\s*(MM|CM|M)\b)?',
@@ -40,18 +40,21 @@ _MATERIAL_PATTERNS = (
     ('PBA', ('PBA',)),
     ('COBRE', ('COBRE', 'COPPER')),
     ('AÇO', ('ACO', 'AÇO', 'STEEL')),
-    ('FERRO FUNDIDO', ('FERRO FUNDIDO', 'CAST IRON', 'FF')), 
+    ('FERRO FUNDIDO', ('FERRO FUNDIDO', 'CAST IRON', 'FOFO')),
     ('FERRO GALVANIZADO', ('FERRO GALVANIZADO', 'GALVANIZADO', 'GALVANISED', 'GALVANIZED')),
 )
 
+# Siglas valem só como palavra inteira: "CAP" não é AP e "SUPERIOR" não é UP.
 _SYSTEM_PATTERNS = {
-    'cold_water': ('AGUA FRIA', 'ÁGUA FRIA', ' AF ', 'AF-', 'AF_', 'AFØ', 'AF DN'),
-    'hot_water': ('AGUA QUENTE', 'ÁGUA QUENTE', ' AQ ', 'AQ-', 'AQ_', 'AQØ', 'AQ DN'),
-    'sanitary': ('ESGOTO', 'SANIT', ' ESG ', 'ESG-', 'ESG_', ' ES '),
-    'rainwater': ('PLUVIAL', 'AGUA PLUVIAL', 'ÁGUA PLUVIAL', ' AP ', 'AP-', 'AP_', 'APØ'),
-    'fire_protection': ('INCENDIO', 'INCÊNDIO', 'HIDRANTE', 'SPRINK', 'SPK', 'FIRE'),
-    'condensate': ('DRENO A.C', 'DRENO AC', 'CONDENSADO', 'CONDENSATE'),
+    'cold_water': re.compile(r'AGUA FRIA|(?<![A-Z0-9])AF(?![A-Z])'),
+    'hot_water': re.compile(r'AGUA QUENTE|(?<![A-Z0-9])AQ(?![A-Z])'),
+    'sanitary': re.compile(r'ESGOTO|SANIT|(?<![A-Z0-9])(?:ESG|ES)(?![A-Z])'),
+    'rainwater': re.compile(r'PLUVIA|(?<![A-Z0-9])AP(?![A-Z])'),
+    'fire_protection': re.compile(r'INCENDIO|HIDRANTE|SPRINK|(?<![A-Z])SPK|(?<![A-Z])FIRE(?![A-Z])'),
+    'condensate': re.compile(r'DRENO A\.?C|CONDENSAD|CONDENSATE'),
 }
+_DOWN_RE = re.compile(r'(?<![A-Z])(?:DESCE(?:M|NDO)?|DOWN)(?![A-Z])')
+_UP_RE = re.compile(r'(?<![A-Z])(?:SOBE(?:M)?|SUBINDO|UP|PRUMADA|RISER)(?![A-Z])')
 
 
 @dataclass(frozen=True)
@@ -136,24 +139,20 @@ def _detect_material(plain: str) -> str | None:
     # Longest/more specific aliases must win before generic AÇO/PVC tokens.
     for canonical, aliases in _MATERIAL_PATTERNS:
         for alias in aliases:
-            if _plain(alias) in plain:
+            if re.search(rf'(?<![A-Z]){re.escape(_plain(alias))}(?![A-Z])', plain):
                 return canonical
     return None
 
 
 def _detect_systems(text: str) -> tuple[str, ...]:
-    plain=f' {_plain(text)} '
-    out=[]
-    for system, patterns in _SYSTEM_PATTERNS.items():
-        if any(_plain(pattern) in plain for pattern in patterns):
-            out.append(system)
-    return tuple(out)
+    plain=_plain(text).replace('_','-')
+    return tuple(system for system, pattern in _SYSTEM_PATTERNS.items() if pattern.search(plain))
 
 
 def _vertical_directive(plain: str) -> str | None:
-    if any(token in plain for token in ('DESCE', 'DOWN')):
+    if _DOWN_RE.search(plain):
         return 'down'
-    if any(token in plain for token in ('SOBE', 'SUBINDO', 'UP', 'PRUMADA', 'RISER')):
+    if _UP_RE.search(plain):
         return 'up'
     return None
 

@@ -24,4 +24,5 @@ def decode_cad_text(raw: str | None, *, mtext: bool | None = None) -> str:
     text = _CHAR_CODE.sub(lambda m: chr(int(m.group(1))) if 32 <= int(m.group(1)) <= 255 else m.group(0), text)
     if mtext or (mtext is None and _MTEXT_CODE.search(text)):
         text = fast_plain_mtext(text)
-    return plain_text(text).translate(_DIAMETER_SIGNS)
+    # plain_text junta as linhas; aqui a quebra separa uma informação da outra.
+    return '\n'.join(plain_text(line) for line in text.splitlines()).translate(_DIAMETER_SIGNS)
