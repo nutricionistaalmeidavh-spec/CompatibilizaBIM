@@ -13,6 +13,8 @@ from pathlib import Path
 
 from compatibilizabim_core.cad.dxf import DXFImporter
 from compatibilizabim_core.dwg.models import DWGImportDiagnostics, DWGImportResult
+from compatibilizabim_core.ifc import IFCBridge, IfcOpenShellUnavailable
+from compatibilizabim_core.validation.cli import EXIT_IFC_WRITER_UNAVAILABLE
 from compatibilizabim_core.validation.models import ValidationCase
 from compatibilizabim_core.validation.runner import RealDWGValidationRunner
 
@@ -75,6 +77,11 @@ def main(argv=None):
         parser.error('Informe um arquivo DXF local válido')
     if args.unitless_scale_to_m <= 0:
         parser.error('O fator de escala deve ser positivo')
+    try:
+        IFCBridge.require_available()
+    except IfcOpenShellUnavailable as exc:
+        print(exc, file=sys.stderr)
+        return EXIT_IFC_WRITER_UNAVAILABLE
     adapter = NativeDXFAdapter(unitless_scale_to_m=args.unitless_scale_to_m)
     case = ValidationCase(
         name=f'{args.discipline}-{args.source.stem}', discipline=args.discipline,

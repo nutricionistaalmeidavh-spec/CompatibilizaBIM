@@ -28,6 +28,7 @@ class DWGToCBIMPipeline:
         if progress: progress(stage,status,elapsed,detail)
     def run(self,source:str|Path,*,resolve_xrefs:bool=True,export_ifc:str|Path|None=None,progress=None,**kwargs):
         source=Path(source); timings={}
+        if export_ifc is not None:self.ifc_bridge.require_available()
         t=perf_counter();self._emit(progress,'dwg_import','start');base=self.importer.read_result(source);timings['dwg_import']=perf_counter()-t;self._emit(progress,'dwg_import','done',timings['dwg_import'],entities=len(base.document.entities),coverage=getattr(base.diagnostics,'coverage',None))
         missing=[];document=base.document
         if resolve_xrefs and base.xrefs:

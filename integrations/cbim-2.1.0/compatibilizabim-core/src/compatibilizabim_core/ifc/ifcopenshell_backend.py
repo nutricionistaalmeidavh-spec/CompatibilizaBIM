@@ -1,184 +1,478 @@
+"""Gravador de IFC4 do CBIM, feito com o IfcOpenShell.
+
+É o único caminho que grava IFC no projeto. As entidades são criadas direto no
+modelo do IfcOpenShell, com GUIDs derivados dos IDs do CBIM, para que o mesmo
+elemento mantenha o mesmo GlobalId de uma exportação para a outra.
+"""
 from __future__ import annotations
+
+import base64
 import math
+import os
+import tempfile
+import time
+import uuid
+from collections import defaultdict
 from pathlib import Path
 from typing import Any
+
 from cbim_sdk import CBIMProject
-from cbim_sdk.models import Beam,Column,Equipment,Fitting,Furniture,Pipe,SanitaryTerminal,Slab,Stair,Wall
+from cbim_sdk.models import (
+    Beam, Column, Door, Equipment, Fitting, Furniture, Pipe, SanitaryTerminal, Slab, Stair, Wall, Window,
+)
 
-CLASS_MAP={Wall:'IfcWall',Column:'IfcColumn',Beam:'IfcBeam',Slab:'IfcSlab',Stair:'IfcStair',Pipe:'IfcPipeSegment',Fitting:'IfcPipeFitting',SanitaryTerminal:'IfcSanitaryTerminal',Furniture:'IfcFurniture',Equipment:'IfcBuildingElementProxy'}
+IFCOPENSHELL_UNAVAILABLE_MESSAGE = (
+    'O IfcOpenShell não está disponível, então nenhum IFC foi gravado. '
+    'No aplicativo instalado, reinstale o CompatibilizaBIM Studio. '
+    'Em desenvolvimento, execute: python -m pip install "ifcopenshell==0.8.5"'
+)
 
-def available()->bool:
+CLASS_MAP = {
+    Wall: 'IfcWall', Column: 'IfcColumn', Beam: 'IfcBeam', Slab: 'IfcSlab', Stair: 'IfcStair',
+    Door: 'IfcDoor', Window: 'IfcWindow', Pipe: 'IfcPipeSegment', Fitting: 'IfcPipeFitting',
+    SanitaryTerminal: 'IfcSanitaryTerminal', Furniture: 'IfcFurniture', Equipment: 'IfcBuildingElementProxy',
+}
+_TERMINAL_TYPES = {
+    'sink': 'SINK', 'lavatory': 'SINK', 'toilet': 'TOILETPAN', 'urinal': 'URINAL', 'shower': 'SHOWER', 'tank': 'CISTERN',
+}
+_GUID_ALPHABET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_$'
+_QUANTITY_FIELDS = {
+    'length': ('IfcQuantityLength', 'LengthValue'), 'area': ('IfcQuantityArea', 'AreaValue'),
+    'volume': ('IfcQuantityVolume', 'VolumeValue'), 'count': ('IfcQuantityCount', 'CountValue'),
+}
+_MIN_SIZE = 1e-6
+_IFC_LABEL_MAX = 255
+
+
+class IfcOpenShellUnavailable(RuntimeError):
+    """O IfcOpenShell não pôde ser carregado; nada foi gravado."""
+
+
+def available() -> bool:
     try:
-        import ifcopenshell  # noqa:F401
+        import ifcopenshell  # noqa: F401
         return True
     except Exception:
         return False
 
-def _clean_props(props:dict[str,Any])->dict[str,Any]:
-    return {str(k):v for k,v in props.items() if isinstance(v,(str,int,float,bool)) or v is None}
 
-def _box_vertices(cx,cy,cz,l,w,h,angle=0.0):
-    ca,sa=math.cos(angle),math.sin(angle);verts=[]
-    for x,y,z in [(-l/2,-w/2,0),(l/2,-w/2,0),(l/2,w/2,0),(-l/2,w/2,0),(-l/2,-w/2,h),(l/2,-w/2,h),(l/2,w/2,h),(-l/2,w/2,h)]:
-        verts.append((cx+x*ca-y*sa,cy+x*sa+y*ca,cz+z))
-    faces=[(0,1,2,3),(4,7,6,5),(0,4,5,1),(1,5,6,2),(2,6,7,3),(3,7,4,0)]
-    return verts,faces
-
-def _prism_polygon(points,thickness):
-    n=len(points);verts=[(p.x,p.y,p.z) for p in points]+[(p.x,p.y,p.z+thickness) for p in points]
-    faces=[tuple(range(n)),tuple(range(2*n-1,n-1,-1))]
-    for i in range(n):faces.append((i,(i+1)%n,(i+1)%n+n,i+n))
-    return verts,faces
-
-def _pipe_mesh(a,b,diameter,sides=24):
-    ax,ay,az=a.x,a.y,a.z;bx,by,bz=b.x,b.y,b.z;vx,vy,vz=bx-ax,by-ay,bz-az;L=math.sqrt(vx*vx+vy*vy+vz*vz)
-    if L<=1e-9:return [],[]
-    ux,uy,uz=vx/L,vy/L,vz/L
-    ref=(0.,0.,1.) if abs(uz)<.9 else (1.,0.,0.)
-    # perpendicular basis u x ref
-    px,py,pz=uy*ref[2]-uz*ref[1],uz*ref[0]-ux*ref[2],ux*ref[1]-uy*ref[0];pl=math.sqrt(px*px+py*py+pz*pz);px,py,pz=px/pl,py/pl,pz/pl
-    qx,qy,qz=uy*pz-uz*py,uz*px-ux*pz,ux*py-uy*px;r=diameter/2
-    verts=[]
-    for base in ((ax,ay,az),(bx,by,bz)):
-        for i in range(sides):
-            t=2*math.pi*i/sides;c,s=math.cos(t),math.sin(t);verts.append((base[0]+r*(c*px+s*qx),base[1]+r*(c*py+s*qy),base[2]+r*(c*pz+s*qz)))
-    faces=[tuple(range(sides-1,-1,-1)),tuple(range(sides,2*sides))]
-    for i in range(sides):faces.append((i,(i+1)%sides,(i+1)%sides+sides,i+sides))
-    return verts,faces
+def require_available() -> None:
+    try:
+        import ifcopenshell  # noqa: F401
+    except ImportError as exc:
+        raise IfcOpenShellUnavailable(f'{IFCOPENSHELL_UNAVAILABLE_MESSAGE} (causa: {exc})') from exc
 
 
-def _pipe_directions_at(pipe:Pipe,position,tol=.05):
-    dirs=[]
-    for a,b in zip(pipe.path,pipe.path[1:]):
-        for node,other in ((a,b),(b,a)):
-            if math.dist((node.x,node.y,node.z),(position.x,position.y,position.z))>tol:continue
-            vx,vy,vz=other.x-node.x,other.y-node.y,other.z-node.z;L=math.sqrt(vx*vx+vy*vy+vz*vz)
-            if L<=1e-9:continue
-            u=(vx/L,vy/L,vz/L)
-            if not any(sum(x*y for x,y in zip(u,v))>.999 for v in dirs):dirs.append(u)
-    return dirs
+def _guid(seed: str) -> str:
+    # Mesma derivação usada pelos IFCs antigos do CBIM: não altere, ou os GlobalIds mudam.
+    number = uuid.uuid5(uuid.NAMESPACE_URL, seed).int
+    chars = []
+    for _ in range(22):
+        chars.append(_GUID_ALPHABET[number % 64])
+        number //= 64
+    return ''.join(reversed(chars))
 
-def _fitting_meshes(fitting:Fitting,pipes_by_id:dict[str,Pipe]):
-    d=fitting.nominal_diameter or .05;ids=[x.strip() for x in str(fitting.properties.get('connected_pipe_ids','')).split(',') if x.strip()]
-    dirs=[]
-    for pid in ids:
-        pipe=pipes_by_id.get(pid)
-        if not pipe:continue
-        for u in _pipe_directions_at(pipe,fitting.position,max(.05,d*2)):
-            if not any(sum(x*y for x,y in zip(u,v))>.999 for v in dirs):dirs.append(u)
-    if not dirs:dirs=[(1.,0.,0.),(-1.,0.,0.)]
-    arm=max(.03,d*1.5);meshes=[]
-    for ux,uy,uz in dirs:
-        class P:pass
-        a=P();a.x,a.y,a.z=fitting.position.x,fitting.position.y,fitting.position.z
-        b=P();b.x,b.y,b.z=a.x+ux*arm,a.y+uy*arm,a.z+uz*arm
-        v,f=_pipe_mesh(a,b,d)
-        if v:meshes.append((v,f))
-    return meshes
+
+def _num(value: float) -> float:
+    value = float(value)
+    if not math.isfinite(value):
+        raise ValueError('Valor IFC não finito')
+    return value
+
+
+def _size(value: float) -> float:
+    return max(_num(value), _MIN_SIZE)
+
+
+def _polygon(points) -> list[tuple[float, float]]:
+    """Contorno sem pontos repetidos, no sentido anti-horário."""
+    coords: list[tuple[float, float]] = []
+    for p in points:
+        xy = (_num(p.x), _num(p.y))
+        if not coords or math.dist(coords[-1], xy) > 1e-9:
+            coords.append(xy)
+    if len(coords) > 1 and math.dist(coords[0], coords[-1]) <= 1e-9:
+        coords.pop()
+    return coords[::-1] if _signed_area(coords) < 0 else coords
+
+
+def _signed_area(coords) -> float:
+    return sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(coords, coords[1:] + coords[:1])) / 2
+
+
+def _direction(a, b) -> tuple[float, float, float] | None:
+    vector = tuple(_num(v) - _num(u) for u, v in zip(a, b))
+    length = math.sqrt(sum(v * v for v in vector))
+    return None if length <= 1e-9 else tuple(v / length for v in vector)
+
+
+def _xyz(p) -> tuple[float, float, float]:
+    return (_num(p.x), _num(p.y), _num(p.z))
+
+
+def _fitting_directions(fitting: Fitting, pipes_by_id: dict[str, Pipe]) -> list[tuple[float, float, float]]:
+    """Direções dos tubos ligados à conexão, sem repetir."""
+    centre = _xyz(fitting.position)
+    tolerance = max(.05, (fitting.nominal_diameter or .05) * 2)
+    found: list[tuple[float, float, float]] = []
+    for pipe_id in str(fitting.properties.get('connected_pipe_ids', '') or '').split(','):
+        pipe = pipes_by_id.get(pipe_id.strip())
+        if pipe is None:
+            continue
+        path = [_xyz(p) for p in pipe.path]
+        for a, b in zip(path, path[1:]):
+            for node, other in ((a, b), (b, a)):
+                direction = _direction(node, other) if math.dist(node, centre) <= tolerance else None
+                if direction and all(sum(x * y for x, y in zip(direction, seen)) <= .999 for seen in found):
+                    found.append(direction)
+    # Sem tubo conhecido, a conexão continua visível como um trecho circular curto.
+    return found or [(1., 0., 0.), (-1., 0., 0.)]
+
+
+def _properties(e) -> dict[str, Any]:
+    props = {'CBIMId': e.id, 'CBIMType': e.type, 'Confidence': float(e.confidence), **e.properties}
+    if isinstance(e, Wall):
+        props |= {'Length': e.length, 'Thickness': e.thickness, 'Height': e.height}
+    elif isinstance(e, Slab):
+        props |= {'Thickness': e.thickness}
+    elif isinstance(e, Pipe):
+        props |= {'NominalDiameter': e.diameter, 'SystemId': e.system_id or '', 'Slope': e.slope}
+    elif isinstance(e, Fitting):
+        props |= {'FittingType': e.fitting_type, 'NominalDiameter': e.nominal_diameter or 0., 'SystemId': e.system_id or ''}
+    elif isinstance(e, Stair):
+        props |= {'RiserCount': e.riser_count, 'TreadDepth': e.tread_depth, 'Width': e.width, 'Height': e.height}
+    elif isinstance(e, SanitaryTerminal):
+        props |= {'TerminalType': e.terminal_type, 'Width': e.width, 'Depth': e.depth, 'Height': e.height}
+    elif isinstance(e, Furniture):
+        props |= {'FurnitureType': e.furniture_type, 'Width': e.width, 'Depth': e.depth, 'Height': e.height}
+    return props
+
+
+class _ModelWriter:
+    def __init__(self, project: CBIMProject):
+        import ifcopenshell
+        self.project = project
+        self.model = ifcopenshell.file(schema='IFC4')
+        self.new = self.model.create_entity
+        self.pipes_by_id = {e.id: e for e in project.elements if isinstance(e, Pipe)}
+
+    # -- blocos básicos -------------------------------------------------
+    def _point(self, *coords):
+        return self.new('IfcCartesianPoint', tuple(_num(c) for c in coords))
+
+    def _axis(self, origin=(0., 0., 0.), axis=None, ref=None):
+        return self.new(
+            'IfcAxis2Placement3D', self._point(*origin),
+            self.new('IfcDirection', axis) if axis else None, self.new('IfcDirection', ref) if ref else None,
+        )
+
+    def _placement(self, origin, angle: float = 0., relative_to=None):
+        ref = (math.cos(angle), math.sin(angle), 0.) if angle else None
+        return self.new('IfcLocalPlacement', relative_to, self._axis(origin, (0., 0., 1.) if ref else None, ref))
+
+    def _extrude(self, profile, depth: float, position=None):
+        return self.new('IfcExtrudedAreaSolid', profile, position or self.origin, self.up, _size(depth))
+
+    def _box(self, x: float, y: float, z: float, centre=(0., 0.)):
+        position = self.new('IfcAxis2Placement2D', self._point(*centre), None)
+        return [self._extrude(self.new('IfcRectangleProfileDef', 'AREA', None, position, _size(x), _size(y)), z)]
+
+    def _prism(self, coords, height: float):
+        """Prisma sobre um contorno com o primeiro ponto como origem local."""
+        x0, y0 = coords[0]
+        points = [self._point(x - x0, y - y0) for x, y in coords]
+        curve = self.new('IfcPolyline', points + points[:1])
+        return [self._extrude(self.new('IfcArbitraryClosedProfileDef', 'AREA', None, curve), height)]
+
+    def _cylinder(self, direction, length: float, diameter: float):
+        """Trecho circular reto a partir da origem local.
+
+        Um único círculo extrudado é sólido fechado para o cálculo de conflitos e
+        deixa o eixo do tubo legível para as medições do Studio.
+        """
+        if direction == (0., 0., 1.):
+            position = None
+        else:
+            helper = (0., 0., 1.) if abs(direction[2]) < .9 else (1., 0., 0.)
+            dot = sum(a * b for a, b in zip(helper, direction))
+            ref = tuple(h - dot * d for h, d in zip(helper, direction))
+            norm = math.sqrt(sum(v * v for v in ref))
+            position = self._axis(axis=direction, ref=tuple(v / norm for v in ref))
+        centre = self.new('IfcAxis2Placement2D', self._point(0., 0.), None)
+        return self._extrude(self.new('IfcCircleProfileDef', 'AREA', None, centre, _size(diameter / 2)), length, position)
+
+    # -- propriedades e quantidades --------------------------------------
+    def _value(self, value):
+        if value is None:
+            return None
+        if isinstance(value, bool):
+            return self.new('IfcBoolean', value)
+        if isinstance(value, int):
+            return self.new('IfcInteger', value)
+        if isinstance(value, float):
+            return self.new('IfcReal', _num(value))
+        text = str(value)
+        return self.new('IfcLabel' if len(text) <= _IFC_LABEL_MAX else 'IfcText', text)
+
+    def _attach_properties(self, product, seed: str, props: dict[str, Any], name='CompatibilizaBIM'):
+        rows = [
+            self.new('IfcPropertySingleValue', str(key), None, self._value(value), None)
+            for key, value in sorted(props.items()) if value is None or isinstance(value, (str, int, float, bool))
+        ]
+        if rows:
+            pset = self.new('IfcPropertySet', _guid(f'{seed}:pset:{name}'), self.owner, name, None, rows)
+            self.new('IfcRelDefinesByProperties', _guid(f'{seed}:pset-rel:{name}'), self.owner, None, None, [product], pset)
+
+    def _attach_quantities(self, product, seed: str, quantities: dict[str, tuple[str, float]]):
+        rows = []
+        for name, (kind, value) in quantities.items():
+            entity, field = _QUANTITY_FIELDS[kind]
+            rows.append(self.new(entity, Name=name, **{field: _num(value)}))
+        if rows:
+            qto = self.new('IfcElementQuantity', _guid(f'{seed}:qto'), self.owner, 'BaseQuantities', None, None, rows)
+            self.new('IfcRelDefinesByProperties', _guid(f'{seed}:qto-rel'), self.owner, None, None, [product], qto)
+
+    # -- estrutura do projeto --------------------------------------------
+    def _write_header(self):
+        header = self.model.header
+        header.file_description.description = ('ViewDefinition [ReferenceView]',)
+        header.file_name.author = ('CompatibilizaBIM',)
+        header.file_name.organization = ('CompatibilizaBIM',)
+        header.file_name.originating_system = 'CompatibilizaBIM'
+
+    def _write_owner(self):
+        from .. import __version__
+        organization = self.new('IfcOrganization', None, 'CompatibilizaBIM')
+        person = self.new('IfcPerson', None, 'CompatibilizaBIM')
+        user = self.new('IfcPersonAndOrganization', person, organization)
+        application = self.new('IfcApplication', organization, __version__, 'CompatibilizaBIM', 'CBIM')
+        now = int(time.time())
+        self.owner = self.new('IfcOwnerHistory', user, application, None, 'ADDED', now, None, None, now)
+
+    def _write_structure(self):
+        project = self.project
+        site = project.sites[0] if project.sites else None
+        building = project.buildings[0] if project.buildings else None
+        self.up = self.new('IfcDirection', (0., 0., 1.))
+        self.origin = self._axis()
+        context = self.new('IfcGeometricRepresentationContext', None, 'Model', 3, 1e-5, self.origin, None)
+        self.body = self.new(
+            'IfcGeometricRepresentationSubContext', 'Body', 'Model', ParentContext=context, TargetView='MODEL_VIEW')
+        units = [
+            self.new('IfcSIUnit', UnitType=kind, Name=name) for kind, name in (
+                ('LENGTHUNIT', 'METRE'), ('AREAUNIT', 'SQUARE_METRE'), ('VOLUMEUNIT', 'CUBIC_METRE'), ('PLANEANGLEUNIT', 'RADIAN'))
+        ]
+        ifc_project = self.new(
+            'IfcProject', _guid(project.id), self.owner, project.name,
+            RepresentationContexts=[context], UnitsInContext=self.new('IfcUnitAssignment', units))
+        site_z = _num(site.elevation) if site else 0.
+        site_place = self._placement((0., 0., site_z))
+        ifc_site = self.new(
+            'IfcSite', _guid(site.id if site else project.id + 'site'), self.owner, site.name if site else 'Site',
+            ObjectPlacement=site_place, CompositionType='ELEMENT')
+        self.new('IfcRelAggregates', _guid(project.id + 'site-rel'), self.owner, None, None, ifc_project, [ifc_site])
+        building_place = self._placement((0., 0., 0.), relative_to=site_place)
+        ifc_building = self.new(
+            'IfcBuilding', _guid(building.id if building else project.id + 'building'), self.owner,
+            building.name if building else 'Building', ObjectPlacement=building_place, CompositionType='ELEMENT')
+        self.new('IfcRelAggregates', _guid(project.id + 'building-rel'), self.owner, None, None, ifc_site, [ifc_building])
+
+        self.storeys: dict[str | None, tuple[Any, float]] = {}
+        levels = [(s.id, s.id, s.name, _num(s.elevation)) for s in project.storeys] or [(None, project.id + 'storey', 'Storey', 0.)]
+        for key, seed, name, elevation in levels:
+            storey = self.new(
+                'IfcBuildingStorey', _guid(seed), self.owner, name,
+                ObjectPlacement=self._placement((0., 0., elevation), relative_to=building_place),
+                CompositionType='ELEMENT', Elevation=elevation)
+            self.storeys[key] = (storey, site_z + elevation)
+        self.first_storey = next(iter(self.storeys))
+        self.new('IfcRelAggregates', _guid(project.id + 'storeys-rel'), self.owner, None, None,
+                 ifc_building, [storey for storey, _ in self.storeys.values()])
+
+        self.systems = {}
+        for system in project.systems:
+            entity = self.new(
+                'IfcDistributionSystem', _guid(system.id), self.owner, system.name,
+                system.classification or system.discipline, PredefinedType='NOTDEFINED')
+            self.systems[system.id] = entity
+            self._attach_properties(
+                entity, system.id, {'Discipline': system.discipline, 'Classification': system.classification or ''},
+                name='CompatibilizaBIM_System')
+
+    # -- elementos -------------------------------------------------------
+    def _add_product(self, e, seed: str, name: str, origin, solids, *, angle=0., props=None, quantities=None, **attributes):
+        """Cria o produto no pavimento dele, preservando as coordenadas do CBIM."""
+        key = e.storey_id if e.storey_id in self.storeys else self.first_storey
+        storey, storey_z = self.storeys[key]
+        x, y, z = origin
+        shape = None
+        if solids:
+            representation = self.new('IfcShapeRepresentation', self.body, 'Body', 'SweptSolid', solids)
+            shape = self.new('IfcProductDefinitionShape', None, None, [representation])
+        product = self.new(
+            IfcOpenShellBridge.class_for(e), _guid(seed), self.owner, name,
+            ObjectPlacement=self._placement((x, y, z - storey_z), angle, storey.ObjectPlacement),
+            Representation=shape, **attributes)
+        self._attach_properties(product, seed, _properties(e) | (props or {}))
+        self._attach_quantities(product, seed, quantities or {})
+        self.contained[key].append(product)
+        if getattr(e, 'system_id', None) in self.systems:
+            self.members[e.system_id].append(product)
+
+    def _add_pipe(self, e: Pipe):
+        path = [_xyz(p) for p in e.path]
+        area = math.pi * (e.diameter / 2) ** 2
+        for index, (a, b) in enumerate(zip(path, path[1:]), 1):
+            direction = _direction(a, b)
+            if direction is None:
+                continue
+            length = math.dist(a, b)
+            self._add_product(
+                e, f'{e.id}:{index}', f'{e.name or e.id}:{index}', a, [self._cylinder(direction, length, e.diameter)],
+                props={'SegmentIndex': index, 'SegmentLength': length}, PredefinedType='RIGIDSEGMENT',
+                quantities={'Length': ('length', length), 'OuterDiameter': ('length', e.diameter),
+                            'CrossSectionArea': ('area', area), 'NetVolume': ('volume', area * length)})
+
+    def _add_element(self, e):
+        name = e.name or e.id
+        if isinstance(e, Pipe):
+            self._add_pipe(e)
+        elif isinstance(e, (Wall, Beam)):
+            thickness = e.thickness if isinstance(e, Wall) else e.width
+            dx, dy = e.end.x - e.start.x, e.end.y - e.start.y
+            length = math.hypot(dx, dy)
+            quantities = {'Length': ('length', length), 'Width': ('length', thickness), 'Height': ('length', e.height),
+                          'NetVolume': ('volume', length * thickness * e.height)}
+            if isinstance(e, Wall):
+                quantities['NetSideArea'] = ('area', length * e.height)
+            self._add_product(
+                e, e.id, name, _xyz(e.start), self._box(length, thickness, e.height, (length / 2, 0.)),
+                angle=math.atan2(dy, dx), quantities=quantities, PredefinedType='STANDARD' if isinstance(e, Wall) else 'BEAM')
+        elif isinstance(e, Column):
+            self._add_product(
+                e, e.id, name, _xyz(e.center), self._box(e.width, e.depth, e.height), angle=math.radians(e.rotation_deg),
+                quantities={'Width': ('length', e.width), 'Depth': ('length', e.depth), 'Height': ('length', e.height),
+                            'NetVolume': ('volume', e.width * e.depth * e.height)}, PredefinedType='COLUMN')
+        elif isinstance(e, (Slab, Stair)):
+            coords = _polygon(e.boundary)
+            area = abs(_signed_area(coords)) if len(coords) > 2 else 0.
+            z = min(_num(p.z) for p in e.boundary)
+            height = e.thickness if isinstance(e, Slab) else e.height
+            if isinstance(e, Slab):
+                predefined = 'FLOOR'
+                quantities = {'NetArea': ('area', area), 'Thickness': ('length', e.thickness), 'NetVolume': ('volume', area * e.thickness)}
+            else:
+                predefined = 'STRAIGHT_RUN_STAIR'
+                quantities = {'Width': ('length', e.width), 'Height': ('length', e.height), 'RiserCount': ('count', e.riser_count)}
+            self._add_product(
+                e, e.id, name, (*coords[0], z), self._prism(coords, height) if area > 1e-9 else None,
+                quantities=quantities, PredefinedType=predefined)
+        elif isinstance(e, (Door, Window)):
+            depth = float(e.properties.get('depth') or .12)
+            self._add_product(
+                e, e.id, name, _xyz(e.position), self._box(e.width, depth, e.height, (e.width / 2, 0.)),
+                angle=math.radians(e.rotation_deg), quantities={'Width': ('length', e.width), 'Height': ('length', e.height)},
+                OverallHeight=_num(e.height), OverallWidth=_num(e.width),
+                PredefinedType='DOOR' if isinstance(e, Door) else 'WINDOW',
+                **{'OperationType' if isinstance(e, Door) else 'PartitioningType': 'NOTDEFINED'})
+        elif isinstance(e, Fitting):
+            diameter = e.nominal_diameter or .05
+            arm = max(.03, diameter * 1.5)
+            self._add_product(
+                e, e.id, name, _xyz(e.position),
+                [self._cylinder(direction, arm, diameter) for direction in _fitting_directions(e, self.pipes_by_id)],
+                quantities={'OuterDiameter': ('length', diameter), 'Count': ('count', 1)}, PredefinedType='NOTDEFINED')
+        elif isinstance(e, (SanitaryTerminal, Furniture)):
+            attributes = (
+                {'PredefinedType': _TERMINAL_TYPES.get(e.terminal_type, 'NOTDEFINED')} if isinstance(e, SanitaryTerminal)
+                else {'PredefinedType': 'USERDEFINED', 'ObjectType': e.furniture_type})
+            self._add_product(
+                e, e.id, e.name or (e.furniture_type if isinstance(e, Furniture) else e.id), _xyz(e.position),
+                self._box(e.width, e.depth, e.height), angle=math.radians(e.rotation_deg),
+                quantities={'Width': ('length', e.width), 'Depth': ('length', e.depth), 'Height': ('length', e.height)}, **attributes)
+        elif isinstance(e, Equipment):
+            attributes = (
+                {'PredefinedType': 'NOTDEFINED'} if IfcOpenShellBridge.class_for(e) == 'IfcValve'
+                else {'PredefinedType': 'USERDEFINED', 'ObjectType': e.equipment_type})
+            self._add_product(
+                e, e.id, e.name or e.equipment_type, _xyz(e.position), self._box(.2, .2, .2),
+                angle=math.radians(e.rotation_deg), **attributes)
+        # Ambientes (Space) e vãos (Opening) seguem só nos dados CBIM embutidos no arquivo.
+
+    def build(self):
+        self._write_header()
+        self._write_owner()
+        self._write_structure()
+        self.contained: dict[Any, list] = defaultdict(list)
+        self.members: dict[str, list] = defaultdict(list)
+        for element in self.project.elements:
+            self._add_element(element)
+        for key, products in self.contained.items():
+            seed = f'{key or self.project.id}:contains'
+            self.new('IfcRelContainedInSpatialStructure', _guid(seed), self.owner, None, None, products, self.storeys[key][0])
+        for system_id, products in self.members.items():
+            self.new('IfcRelAssignsToGroup', _guid(system_id + ':members'), self.owner, None, None, products, None, self.systems[system_id])
+        return self.model
+
 
 class IfcOpenShellBridge:
-    """IfcOpenShell-backed CBIM authoring adapter.
+    """Converte um projeto CBIM em IFC4 com o IfcOpenShell."""
 
-    The adapter is optional at runtime. It maps CBIM semantics to IFC4 classes,
-    spatial containment, distribution systems, custom CBIM properties and visible
-    mesh geometry. The legacy STEP writer remains the compatibility fallback.
-    """
     def __init__(self):
-        if not available():raise RuntimeError('IfcOpenShell is not installed; install compatibilizabim-core[ifc] or pip install ifcopenshell')
+        require_available()
+
     @staticmethod
-    def class_for(element)->str:
-        if isinstance(element,Equipment):
-            label=f'{element.name or ""} {element.equipment_type}'.upper()
-            if any(token in label for token in ('REGISTRO','VALVE','VALVULA','VÁLVULA')):
+    def class_for(element) -> str:
+        if isinstance(element, Equipment):
+            label = f'{element.name or ""} {element.equipment_type}'.upper()
+            if any(token in label for token in ('REGISTRO', 'VALVE', 'VALVULA', 'VÁLVULA')):
                 return 'IfcValve'
-        for cls,name in CLASS_MAP.items():
-            if isinstance(element,cls):return name
+        for cls, name in CLASS_MAP.items():
+            if isinstance(element, cls):
+                return name
         return 'IfcBuildingElementProxy'
-    def export(self,project:CBIMProject,path:str|Path)->Path:
-        import ifcopenshell.api.aggregate as aggregate
-        import ifcopenshell.api.context as context
-        import ifcopenshell.api.geometry as geometry
-        import ifcopenshell.api.project as project_api
-        import ifcopenshell.api.pset as pset
-        import ifcopenshell.api.root as root
-        import ifcopenshell.api.spatial as spatial
-        import ifcopenshell.api.system as system_api
-        import ifcopenshell.api.unit as unit
-        model=project_api.create_file(version='IFC4')
-        ifc_project=root.create_entity(model,ifc_class='IfcProject',name=project.name);unit.assign_unit(model)
-        model_ctx=context.add_context(model,context_type='Model');body=context.add_context(model,context_type='Model',context_identifier='Body',target_view='MODEL_VIEW',parent=model_ctx)
-        site_obj=project.sites[0] if project.sites else None;building_obj=project.buildings[0] if project.buildings else None
-        site=root.create_entity(model,ifc_class='IfcSite',name=site_obj.name if site_obj else 'Site');aggregate.assign_object(model,products=[site],relating_object=ifc_project)
-        building=root.create_entity(model,ifc_class='IfcBuilding',name=building_obj.name if building_obj else 'Building');aggregate.assign_object(model,products=[building],relating_object=site)
-        storeys={}
-        for s in project.storeys:
-            st=root.create_entity(model,ifc_class='IfcBuildingStorey',name=s.name);st.Elevation=s.elevation;aggregate.assign_object(model,products=[st],relating_object=building);storeys[s.id]=st
-        if not storeys:
-            st=root.create_entity(model,ifc_class='IfcBuildingStorey',name='Storey');st.Elevation=0.;aggregate.assign_object(model,products=[st],relating_object=building);storeys[None]=st
-        first=next(iter(storeys.values()))
-        ifc_systems={}
-        for s in project.systems:
-            obj=system_api.add_system(model,ifc_class='IfcDistributionSystem');system_api.edit_system(model,system=obj,attributes={'Name':s.name,'Description':s.classification or s.discipline});ifc_systems[s.id]=obj
-        by_system={}
-        pipes_by_id={e.id:e for e in project.elements if isinstance(e,Pipe)}
-        for e in project.elements:
-            ifc_class=self.class_for(e);product=root.create_entity(model,ifc_class=ifc_class,name=e.name or e.id)
-            if isinstance(e,Stair) and hasattr(product,'PredefinedType'):product.PredefinedType='STRAIGHT_RUN_STAIR'
-            elif isinstance(e,SanitaryTerminal) and hasattr(product,'PredefinedType'):
-                product.PredefinedType={'sink':'SINK','lavatory':'SINK','toilet':'TOILETPAN','urinal':'URINAL','shower':'SHOWER','tank':'CISTERN'}.get(e.terminal_type,'NOTDEFINED')
-            elif isinstance(e,Furniture) and hasattr(product,'PredefinedType'):product.PredefinedType='USERDEFINED'
-            spatial.assign_container(model,products=[product],relating_structure=storeys.get(e.storey_id,first))
-            verts=faces=None
-            if isinstance(e,Wall):
-                dx,dy=e.end.x-e.start.x,e.end.y-e.start.y;L=math.hypot(dx,dy);verts,faces=_box_vertices((e.start.x+e.end.x)/2,(e.start.y+e.end.y)/2,e.start.z,L,e.thickness,e.height,math.atan2(dy,dx))
-            elif isinstance(e,Column):verts,faces=_box_vertices(e.center.x,e.center.y,e.center.z,e.width,e.depth,e.height,math.radians(e.rotation_deg))
-            elif isinstance(e,Beam):
-                dx,dy=e.end.x-e.start.x,e.end.y-e.start.y;L=math.hypot(dx,dy);verts,faces=_box_vertices((e.start.x+e.end.x)/2,(e.start.y+e.end.y)/2,e.start.z,L,e.width,e.height,math.atan2(dy,dx))
-            elif isinstance(e,Slab):verts,faces=_prism_polygon(e.boundary,e.thickness)
-            elif isinstance(e,Stair):
-                xs=[p.x for p in e.boundary];ys=[p.y for p in e.boundary];z=min(p.z for p in e.boundary);verts,faces=_box_vertices((min(xs)+max(xs))/2,(min(ys)+max(ys))/2,z,max(xs)-min(xs),max(ys)-min(ys),e.height,math.radians(e.direction_deg))
-            elif isinstance(e,SanitaryTerminal):verts,faces=_box_vertices(e.position.x,e.position.y,e.position.z,e.width,e.depth,e.height,math.radians(e.rotation_deg))
-            elif isinstance(e,Furniture):verts,faces=_box_vertices(e.position.x,e.position.y,e.position.z,e.width,e.depth,e.height,math.radians(e.rotation_deg))
-            elif isinstance(e,Pipe):
-                # Multi-segment CBIM pipes are represented as one IFC element with multiple meshes.
-                meshes=[]
-                for a,b in zip(e.path,e.path[1:]):
-                    v,f=_pipe_mesh(a,b,e.diameter)
-                    if v:meshes.append((v,f))
-                if meshes:
-                    reps=geometry.add_mesh_representation(model,context=body,vertices=[m[0] for m in meshes],faces=[m[1] for m in meshes]);geometry.assign_representation(model,product=product,representation=reps)
-            elif isinstance(e,Fitting):
-                meshes=_fitting_meshes(e,pipes_by_id)
-                if meshes:
-                    reps=geometry.add_mesh_representation(model,context=body,vertices=[m[0] for m in meshes],faces=[m[1] for m in meshes]);geometry.assign_representation(model,product=product,representation=reps)
-            elif isinstance(e,Equipment):verts,faces=_box_vertices(e.position.x,e.position.y,e.position.z,.2,.2,.2,math.radians(e.rotation_deg))
-            if verts and faces:
-                rep=geometry.add_mesh_representation(model,context=body,vertices=[verts],faces=[faces]);geometry.assign_representation(model,product=product,representation=rep)
-            geometry.edit_object_placement(model,product=product)
-            props={'CBIMId':e.id,'CBIMType':e.type,'Confidence':float(e.confidence),**_clean_props(e.properties)}
-            quantities={}
-            if isinstance(e,Wall):
-                props.update({'Length':float(e.length),'Thickness':float(e.thickness),'Height':float(e.height)});quantities={'Length':float(e.length),'Width':float(e.thickness),'Height':float(e.height),'NetSideArea':float(e.length*e.height),'NetVolume':float(e.length*e.thickness*e.height)}
-            elif isinstance(e,Slab):
-                area=abs(sum(e.boundary[i].x*e.boundary[(i+1)%len(e.boundary)].y-e.boundary[(i+1)%len(e.boundary)].x*e.boundary[i].y for i in range(len(e.boundary)))/2);props.update({'Thickness':float(e.thickness)});quantities={'NetArea':float(area),'Thickness':float(e.thickness),'NetVolume':float(area*e.thickness)}
-            elif isinstance(e,Pipe):
-                length=sum(math.dist((a.x,a.y,a.z),(b.x,b.y,b.z)) for a,b in zip(e.path,e.path[1:]));props.update({'NominalDiameter':float(e.diameter),'SystemId':e.system_id or ''});quantities={'Length':float(length),'OuterDiameter':float(e.diameter),'CrossSectionArea':float(math.pi*(e.diameter/2)**2),'NetVolume':float(math.pi*(e.diameter/2)**2*length)}
-            elif isinstance(e,Fitting):props.update({'FittingType':e.fitting_type,'NominalDiameter':float(e.nominal_diameter or 0.)})
-            elif isinstance(e,Stair):props.update({'RiserCount':e.riser_count,'TreadDepth':float(e.tread_depth),'Width':float(e.width),'Height':float(e.height)});quantities={'Width':float(e.width),'Height':float(e.height),'RiserCount':int(e.riser_count)}
-            elif isinstance(e,SanitaryTerminal):props.update({'TerminalType':e.terminal_type,'Width':float(e.width),'Depth':float(e.depth),'Height':float(e.height)});quantities={'Width':float(e.width),'Depth':float(e.depth),'Height':float(e.height)}
-            elif isinstance(e,Furniture):props.update({'FurnitureType':e.furniture_type,'Width':float(e.width),'Depth':float(e.depth),'Height':float(e.height)});quantities={'Width':float(e.width),'Depth':float(e.depth),'Height':float(e.height)}
-            ps=pset.add_pset(model,product=product,name='CompatibilizaBIM');pset.edit_pset(model,pset=ps,properties=props)
-            if quantities:
-                qto=pset.add_qto(model,product=product,name='CBIM_BaseQuantities');pset.edit_qto(model,qto=qto,properties=quantities)
-            sid=getattr(e,'system_id',None)
-            if sid in ifc_systems:by_system.setdefault(sid,[]).append(product)
-        for sid,products in by_system.items():system_api.assign_system(model,products=products,system=ifc_systems[sid])
-        target=Path(path);model.write(str(target));return target
+
+    def export(self, project: CBIMProject, path: str | Path) -> Path:
+        """Grava o IFC com os dados CBIM que reabrem o projeto.
+
+        O arquivo só aparece no destino depois de completo: uma falha no meio não
+        deixa IFC parcial nem estraga o que já estava lá.
+        """
+        target = Path(path)
+        model = _ModelWriter(project).build()
+        model.header.file_name.name = target.name
+        payload = base64.b64encode(project.model_dump_json(exclude_computed_fields=True).encode())
+        with tempfile.TemporaryDirectory(prefix='.cbim-ifc-', dir=target.parent) as folder:
+            plain, complete = Path(folder, 'modelo.ifc'), Path(folder, 'completo.ifc')
+            model.write(str(plain))
+            _embed_payload(plain, complete, payload)
+            os.replace(complete, target)
+        return target
+
     @staticmethod
-    def validate(path:str|Path,*,express_rules:bool=False)->dict[str,Any]:
-        if not available():return {'available':False,'valid':None,'issues':['IfcOpenShell not installed']}
+    def validate(path: str | Path, *, express_rules: bool = False) -> dict[str, Any]:
+        if not available():
+            return {'available': False, 'valid': None, 'issues': [IFCOPENSHELL_UNAVAILABLE_MESSAGE]}
         import ifcopenshell
         import ifcopenshell.validate as validate
-        model=ifcopenshell.open(str(path));logger=validate.json_logger();validate.validate(model,logger,express_rules=express_rules)
-        issues=list(getattr(logger,'statements',[]) or [])
-        return {'available':True,'valid':len(issues)==0,'issues':issues,'schema':model.schema,'entity_count':len(list(model))}
+        model = ifcopenshell.open(str(path))
+        logger = validate.json_logger()
+        validate.validate(model, logger, express_rules=express_rules)
+        issues = list(getattr(logger, 'statements', []) or [])
+        return {'available': True, 'valid': len(issues) == 0, 'issues': issues, 'schema': model.schema, 'entity_count': len(list(model))}
+
+
+def _embed_payload(source: Path, target: Path, payload: bytes) -> None:
+    """Copia o IFC com o projeto CBIM num comentário STEP, logo depois de DATA;.
+
+    É o mesmo lugar e formato dos IFCs antigos, então qualquer versão do CBIM abre os dois.
+    """
+    embedded = False
+    with source.open('rb') as reader, target.open('wb') as writer:
+        for line in reader:
+            writer.write(line)
+            if not embedded and line.strip() == b'DATA;':
+                writer.write(b'/*CBIM_PAYLOAD_BASE64:' + payload + b'*/\n')
+                embedded = True
+    if not embedded:
+        raise RuntimeError('O IFC gerado não tem a seção DATA; nada foi gravado')

@@ -8,8 +8,8 @@ from .federation import FederationEngine
 from .models import ValidationCase,RealDWGValidationBatch
 
 class RealDWGValidationRunner:
-    def __init__(self, importer, *, output_dir:str|Path, progress=None, ifc_backend:str='legacy', project_datum_elevation_m:float|None=None):
-        self.importer=importer;self.output_dir=Path(output_dir);self.output_dir.mkdir(parents=True,exist_ok=True);self.validator=ProjectValidationEngine();self.federation=FederationEngine();self.progress=progress;self.ifc_backend=ifc_backend;self.project_datum_elevation_m=project_datum_elevation_m
+    def __init__(self, importer, *, output_dir:str|Path, progress=None, project_datum_elevation_m:float|None=None):
+        self.importer=importer;self.output_dir=Path(output_dir);self.output_dir.mkdir(parents=True,exist_ok=True);self.validator=ProjectValidationEngine();self.federation=FederationEngine();self.progress=progress;self.project_datum_elevation_m=project_datum_elevation_m
     def _kwargs(self,discipline):
         if discipline=='architecture': return {'include_hydraulic':False,'include_fire':False}
         if discipline=='structure': return {'include_hydraulic':False,'include_fire':False}
@@ -18,7 +18,7 @@ class RealDWGValidationRunner:
         return {}
     def run_case(self,case:ValidationCase):
         src=Path(case.source_path); ifc=self.output_dir/f'{case.name}.ifc'
-        pipe=DWGToCBIMPipeline(self.importer,ifc_bridge=IFCBridge(backend=self.ifc_backend))
+        pipe=DWGToCBIMPipeline(self.importer,ifc_bridge=IFCBridge())
         result=pipe.run(src,resolve_xrefs=case.resolve_xrefs,export_ifc=ifc,project_name=case.project_name or case.name,progress=self.progress,**self._kwargs(case.discipline))
         report=self.validator.validate(case,result.diagnostics,result.project,canonical_entity_count=len(result.canonical_document.entities),canonical_document=result.canonical_document,xref_missing=result.xref_missing,ifc_exported=bool(result.ifc_path),ifc_sanity=result.ifc_sanity)
         result.project.metadata['pipeline_timings_s']=json.dumps({k:round(v,4) for k,v in result.timings.items()},sort_keys=True)
@@ -27,6 +27,8 @@ class RealDWGValidationRunner:
         (self.output_dir/f'{case.name}.timings.json').write_text(json.dumps(result.timings,indent=2,sort_keys=True),encoding='utf-8')
         return report,result.project
     def run_batch(self,cases:list[ValidationCase],*,federate:bool=True)->RealDWGValidationBatch:
+        # Sem gravador não há IFC: falhe antes de ler o desenho, e não como pendência de um caso.
+        IFCBridge.require_available()
         reports=[];projects={};blockers=[]
         for case in cases:
             try:

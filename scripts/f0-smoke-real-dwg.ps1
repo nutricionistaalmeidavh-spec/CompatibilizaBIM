@@ -24,7 +24,7 @@ foreach($case in $cases) {
   $out=Join-Path $dest $case.name
   New-Item -Force -ItemType Directory -Path $out | Out-Null
   Write-Host "Executando ACadSharp/CBIM/IFC: $($case.name)"
-  & $runtime validate-dwg "--$($case.discipline)" $file --output $out --bridge-exe $bridge --ifc-backend legacy
+  & $runtime validate-dwg "--$($case.discipline)" $file --output $out --bridge-exe $bridge
   $code=$LASTEXITCODE
   if ($code -gt 1) { throw "Falha de infraestrutura/runtime para $($case.name) (exit $code)" }
   $batchFile=Join-Path $out 'validation-batch.json'
@@ -38,6 +38,8 @@ foreach($case in $cases) {
   }
   $ifcs=@(Get-ChildItem -LiteralPath $out -Filter '*.ifc' -File)
   if (-not $ifcs.Count) {throw "Arquivo IFC não encontrado: $($case.name)"}
+  $header=(Get-Content -LiteralPath $ifcs[0].FullName -TotalCount 6) -join ' '
+  if ($header -notmatch 'IfcOpenShell') {throw "IFC não foi gravado pelo IfcOpenShell: $($case.name)"}
   $summary+=@{sample=$case.name;provider=$report.provider;coverage=$report.import_coverage;
     confidence=$report.mean_confidence;reviewPending=$report.review_pending_count;
     ifcExported=$report.ifc_exported;ifcSanity=$report.ifc_sanity_passed;passed=$report.passed;
