@@ -62,7 +62,8 @@ export function BimCoordinationPanel({db,project,onChange}:Props){
    salvarAnaliseBimProjeto(db,project.id,{modeloAId:selectedModels[0].id,modeloBId:selectedModels[1].id,
      modelos:report.modelos,modo:report.modo,tolerancia:report.tolerancia,afastamento:report.afastamento,
      conflitos:conflicts,proveniencia:report.motor,status:'concluida_'+report.formato});
-   onChange();setNotice('Federação concluída: '+report.pairs.length+' pares analisados, '+conflicts.length+' conflitos. Motor: '+report.motor+'. Os conflitos anteriores continuam no histórico.');
+   const unchecked=report.pairs.reduce((sum:number,pair:any)=>sum+(pair.naoConferidos||0),0);
+   onChange();setNotice('Federação concluída: '+report.pairs.length+' pares analisados, '+conflicts.length+' conflitos. '+(unchecked?unchecked+' pares de peças não puderam ser conferidos porque a malha do IFC é aberta; confira no modelo. ':'')+'Motor: '+report.motor+'. Os conflitos anteriores continuam no histórico.');
   }catch(e:any){setError(e.message||String(e));}finally{setBusy(false);}
  };
  const saveDecision=(issue:any)=>{

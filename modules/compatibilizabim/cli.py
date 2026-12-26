@@ -91,7 +91,8 @@ def main(argv: list[str] | None = None) -> int:
             clearance=args.clearance,
             check_all=not args.fast,
         )
-        results = ClashEngine(IfcOpenShellBackend()).run(request)
+        backend = IfcOpenShellBackend()
+        results = ClashEngine(backend).run(request)
     except (ValueError, IfcOpenShellUnavailable, RuntimeError) as exc:
         print(f"Erro: {exc}", file=sys.stderr)
         return 2
@@ -108,6 +109,7 @@ def main(argv: list[str] | None = None) -> int:
         "clearance_m": args.clearance,
         "check_all": not args.fast,
         "count": len(results),
+        "unverified_pairs": [list(pair) for pair in backend.unverified_pairs],
     }
 
     created: list[Path] = []
@@ -121,6 +123,8 @@ def main(argv: list[str] | None = None) -> int:
         created.append(path)
 
     print(f"Conflitos encontrados: {len(results)}")
+    if backend.unverified_pairs:
+        print(f"Pares não conferidos por malha aberta: {len(backend.unverified_pairs)}")
     for path in created:
         print(f"Relatório: {path}")
     return 0

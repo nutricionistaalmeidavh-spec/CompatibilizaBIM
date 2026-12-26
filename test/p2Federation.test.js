@@ -59,3 +59,11 @@ test('decision references its analysis and reopens on changed measured distance'
  assert.equal(reconciliarConflitos(await run(.03),previous)[0].status,'aberto');
  assert.equal(reconciliarConflitos([{chave:'x'}],[{chave:'x',status:'resolvido'}])[0].status,'aberto');
 });
+
+test('pares com malha aberta chegam à federação como não conferidos',async()=>{
+ const ifc=(id,disciplina)=>({id,disciplina,nome:id+'.ifc',arquivo_nome:id+'.ifc',arquivo_base64:'SVNP'});
+ const report=await federarModelos([ifc('a','structure'),ifc('b','hydraulic')],{modo:'intersection'},
+  {analisarIfc:async()=>({conflitos:[],paresNaoConferidos:[{aGlobalId:'x',bGlobalId:'y'}]})});
+ assert.equal(report.conflitos.length,0);
+ assert.equal(report.pairs[0].naoConferidos,1);
+});

@@ -41,12 +41,15 @@ export function planejarAnaliseBim(modelos, { motorIfcDisponivel = false } = {})
 export async function executarAnaliseBim(modelos, { analisarIfc, analisarManifestos, opcoes = {} } = {}) {
   const plano = planejarAnaliseBim(modelos, { motorIfcDisponivel: typeof analisarIfc === 'function' });
   let conflitos;
+  // Pares em que a malha não fecha: o volume comum não pôde ser medido.
+  let naoConferidos = [];
   if (plano.formato === 'ifc') {
     const resultado = await analisarIfc(modelos.map(m => ({ name: nomeArquivo(m), base64: m.arquivo_base64 })), opcoes);
     if (!resultado || !Array.isArray(resultado.conflitos)) {
       throw new Error('Resposta inválida do motor IFC. A análise não foi salva como concluída.');
     }
     conflitos = resultado.conflitos;
+    naoConferidos = Array.isArray(resultado.paresNaoConferidos) ? resultado.paresNaoConferidos : [];
   } else {
     if (typeof analisarManifestos !== 'function') {
       throw new Error('Analisador de geometria dos manifestos indisponível.');
@@ -56,5 +59,5 @@ export async function executarAnaliseBim(modelos, { analisarIfc, analisarManifes
       throw new Error('Resposta inválida do analisador de manifestos.');
     }
   }
-  return { conflitos, status: plano.status, formato: plano.formato };
+  return { conflitos, naoConferidos, status: plano.status, formato: plano.formato };
 }
