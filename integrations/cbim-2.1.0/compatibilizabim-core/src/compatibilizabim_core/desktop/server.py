@@ -233,6 +233,7 @@ class DesktopApplication:
         self.autosave.autosave(current)
         self.store.create_revision_snapshot('before-save')
         self.store.save_project(project)
+        self._audit_review(current, project)
         return self.status_payload()
 
     def save_workspace_payload(self, raw: bytes) -> dict:
@@ -249,6 +250,7 @@ class DesktopApplication:
         self.store.save_import_plan(plan)
         self.store.save_config(plan.config)
         self.store.save_project(project)
+        self._audit_review(current, project)
         return self.status_payload()
 
     def restore_snapshot(self, name: str) -> dict:
@@ -304,6 +306,17 @@ class DesktopApplication:
         items.append({'id': uuid4().hex, 'timestamp': datetime.now(timezone.utc).isoformat(), 'action': action,
                       'entity_type': entity_type, 'entity_id': entity_id, 'metadata': metadata or {}})
         self._write_aux_items('audit-log.json', items[-2000:])
+
+    def _audit_review(self, before: CBIMProject, after: CBIMProject) -> None:
+        """Registra o que a pessoa conferiu, ajustou ou rejeitou neste salvamento."""
+        previous = {element.id: element.review_state for element in before.elements}
+        changed: dict[str, list[str]] = {}
+        for element in after.elements:
+            if previous.get(element.id) != element.review_state:
+                changed.setdefault(element.review_state, []).append(element.id)
+        for state, ids in sorted(changed.items()):
+            self._audit(f'review.{state}', 'element', ids[0] if len(ids) == 1 else f'{len(ids)} elementos',
+                        {'count': len(ids), 'element_ids': ids[:500], 'by': 'local'})
 
     def annotations_payload(self) -> dict:
         return {'items': self._read_aux_items('annotations.json')}

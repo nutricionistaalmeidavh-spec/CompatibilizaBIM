@@ -48,7 +48,7 @@ class BrazilianCatalog(CatalogModel):
         return next((i for i in self.items if i.id==item_id),None)
 
     def match_element(self, element, *, preferred_manufacturer: str | None = None, limit: int = 5) -> list[CatalogMatch]:
-        if isinstance(element, Pipe): category='pipe'; diameter=element.diameter*1000; system=None
+        if isinstance(element, Pipe): category='pipe'; diameter=(element.diameter or 0)*1000; system=None
         elif isinstance(element, Fitting): category='fitting'; diameter=(element.nominal_diameter or 0)*1000; system=None
         elif isinstance(element, Equipment): category='equipment'; diameter=0; system=None
         else: return []

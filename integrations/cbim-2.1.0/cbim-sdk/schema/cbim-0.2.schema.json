@@ -1139,9 +1139,17 @@
           "type": "array"
         },
         "diameter": {
-          "exclusiveMinimum": 0,
-          "title": "Diameter",
-          "type": "number"
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Diameter"
         },
         "system_id": {
           "anyOf": [
@@ -1169,8 +1177,7 @@
         }
       },
       "required": [
-        "path",
-        "diameter"
+        "path"
       ],
       "title": "Pipe",
       "type": "object"

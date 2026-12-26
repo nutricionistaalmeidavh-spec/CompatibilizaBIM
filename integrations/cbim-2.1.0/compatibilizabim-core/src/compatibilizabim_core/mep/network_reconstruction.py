@@ -59,7 +59,7 @@ class MEPNetworkReconstructor:
                     props=dict(f.properties);props.setdefault('connected_pipe_ids',connected);props.setdefault('network_node_degree',len(items));f.properties=props
                 continue
             if any(f.system_id==sid and _dist(f.position,anchor)<=self.tol for f in new):continue
-            dirs=[r[2] for r in items];diameters=[r[0].diameter for r in items];dmax=max(diameters);dmin=min(diameters)
+            dirs=[r[2] for r in items];diameters=[r[0].diameter for r in items if r[0].diameter is not None];dmax=max(diameters,default=None);dmin=min(diameters,default=None)
             ftype=None;props={'inferred_from_topology':True,'connected_pipe_ids':','.join(sorted({r[0].id for r in items}))}
             degree=len(items)
             if degree>=4:
@@ -68,7 +68,8 @@ class MEPNetworkReconstructor:
                 ftype='tee';tees+=1
             elif degree==2:
                 ang=_angle(dirs[0],dirs[1]);props['angle_deg']=round(ang,3)
-                if abs(dmax-dmin)>max(.001,dmax*.05):
+                # Redução só com as duas bitolas lidas; uma delas sem bitola não prova mudança.
+                if len(diameters)==2 and abs(dmax-dmin)>max(.001,dmax*.05):
                     ftype='reducer';reducers+=1;props['diameter_in_m']=dmax;props['diameter_out_m']=dmin
                 elif abs(180-ang)<=self.angle_tol:
                     # Only flag a possible coupling when two different CAD/BIM pipe objects meet.

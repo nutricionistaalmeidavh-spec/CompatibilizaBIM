@@ -1,6 +1,7 @@
 from __future__ import annotations
 from collections import defaultdict,Counter
 from cbim_sdk import CBIMProject
+from ..intelligence.review import demote_machine_confirmations
 from ..profiles import CadProfile,CadRule
 from .models import LearnedRuleCandidate,ProfileLearningResult
 
@@ -11,6 +12,7 @@ class CADProfileLearner:
     silently teach future projects.
     """
     def learn(self,project:CBIMProject,*,profile_name:str='Learned CAD Profile',organization:str|None=None,min_observations:int=2,min_agreement:float=.8)->tuple[CadProfile,ProfileLearningResult]:
+        project=demote_machine_confirmations(project)[0]
         observations=defaultdict(list)
         for e in project.elements:
             if e.review_state not in {'confirmed','edited'}:continue

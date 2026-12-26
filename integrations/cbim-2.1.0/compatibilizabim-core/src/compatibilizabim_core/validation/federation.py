@@ -25,7 +25,7 @@ def _bbox(e):
     pad=0.0
     if isinstance(e,Wall): pad=e.thickness/2
     elif isinstance(e,Beam): pad=max(e.width,e.height)/2
-    elif isinstance(e,Pipe): pad=e.diameter/2
+    elif isinstance(e,Pipe): pad=(e.diameter or 0)/2
     elif isinstance(e,(Equipment,Fitting)): pad=.05
     elif isinstance(e,Opening): pad=max(e.width,e.depth or .05)/2
     if isinstance(e,Wall): zmax=max(zs)+e.height

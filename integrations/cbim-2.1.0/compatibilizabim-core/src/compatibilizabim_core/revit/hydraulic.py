@@ -226,7 +226,8 @@ class RevitHydraulicRefiner:
                 continue
             node = node_points[key]
             directions = [_unit_from_node(node, other) for _, _, other in incident]
-            diameters = [float(op.parameters.get("diameter_m") or 0.0) for op, _, _ in incident]
+            known = [float(op.parameters["diameter_m"]) for op, _, _ in incident if op.parameters.get("diameter_m")]
+            largest = max(known, default=None)
             systems = [op.parameters.get("system_classification") for op, _, _ in incident if op.parameters.get("system_classification")]
             system = systems[0] if systems else None
             storey_id = incident[0][0].storey_id
@@ -234,7 +235,8 @@ class RevitHydraulicRefiner:
 
             if len(incident) == 2:
                 angle = _angle_deg(directions[0], directions[1])
-                same_d = abs(diameters[0] - diameters[1]) <= 0.0006
+                # Um tubo sem bitola lida não prova mudança de bitola.
+                same_d = len(known) < 2 or abs(known[0] - known[1]) <= 0.0006
                 # Opposite directions (~180) are collinear continuation.
                 collinear = angle >= 175.0
                 if collinear and not same_d:
@@ -249,7 +251,7 @@ class RevitHydraulicRefiner:
                     }
                     params = {
                         "fitting_type": ftype,
-                        "connected_diameters_m": sorted(diameters),
+                        "connected_diameters_m": sorted(known),
                         "inferred_from_revit_topology": True,
                     }
                 elif not collinear and same_d:
@@ -259,14 +261,14 @@ class RevitHydraulicRefiner:
                         "semantic_class": "pipe_fitting",
                         "subtype": "elbow",
                         "system": system,
-                        "nominal_diameter_m": diameters[0],
+                        "nominal_diameter_m": largest,
                         "angle_deg": round(180.0 - angle, 3),
                         "connector_count": 2,
                         "revit_version": out.revit_version,
                     }
                     params = {
                         "fitting_type": ftype,
-                        "nominal_diameter_m": diameters[0],
+                        "nominal_diameter_m": largest,
                         "angle_deg": round(180.0 - angle, 3),
                         "inferred_from_revit_topology": True,
                     }
@@ -276,7 +278,7 @@ class RevitHydraulicRefiner:
                         code="hydraulic_compound_transition_review",
                         message="Direction and diameter change occur at the same node; automatic fitting insertion was withheld.",
                         cbim_ids=sorted({op.cbim_id for op, _, _ in incident if op.cbim_id}),
-                        data={"diameters_m": diameters, "angle_deg": angle},
+                        data={"diameters_m": known, "angle_deg": angle},
                     ))
                     continue
                 else:
@@ -289,14 +291,14 @@ class RevitHydraulicRefiner:
                     "semantic_class": "pipe_fitting",
                     "subtype": "tee",
                     "system": system,
-                    "nominal_diameter_m": max(diameters),
+                    "nominal_diameter_m": largest,
                     "connector_count": 3,
                     "revit_version": out.revit_version,
                 }
                 params = {
                     "fitting_type": ftype,
-                    "nominal_diameter_m": max(diameters),
-                    "connected_diameters_m": sorted(diameters),
+                    "nominal_diameter_m": largest,
+                    "connected_diameters_m": sorted(known),
                     "inferred_from_revit_topology": True,
                 }
             elif len(incident) == 4:
@@ -306,14 +308,14 @@ class RevitHydraulicRefiner:
                     "semantic_class": "pipe_fitting",
                     "subtype": "cross",
                     "system": system,
-                    "nominal_diameter_m": max(diameters),
+                    "nominal_diameter_m": largest,
                     "connector_count": 4,
                     "revit_version": out.revit_version,
                 }
                 params = {
                     "fitting_type": ftype,
-                    "nominal_diameter_m": max(diameters),
-                    "connected_diameters_m": sorted(diameters),
+                    "nominal_diameter_m": largest,
+                    "connected_diameters_m": sorted(known),
                     "inferred_from_revit_topology": True,
                 }
             else:

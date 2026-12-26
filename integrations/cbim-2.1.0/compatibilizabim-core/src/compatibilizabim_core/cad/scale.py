@@ -40,6 +40,18 @@ class ScaleConfirmation(ScaleModel):
         return self.real_m / self.drawing_units
 
 
+def parse_scale_confirmation(value: str, confirmed_by: str) -> ScaleConfirmation:
+    """Lê "UNIDADES:METROS", por exemplo "205:5,125"."""
+    units, separator, metres = value.partition(':')
+    try:
+        if not separator:
+            raise ValueError
+        return ScaleConfirmation(drawing_units=float(units.replace(',', '.')), real_m=float(metres.replace(',', '.')),
+                                 confirmed_by=confirmed_by)
+    except ValueError:
+        raise ValueError('Informe a medida como UNIDADES:METROS, com dois números positivos. Exemplo: 205:5,125') from None
+
+
 class ScaleReference(ScaleModel):
     """Cota do desenho que pode servir de medida conhecida."""
     entity_id: str
@@ -123,7 +135,9 @@ def _written_metres(text: str) -> list[float]:
         return []
     if unit:
         return [value * {'mm': .001, 'cm': .01, 'm': 1.}[unit]]
-    return [value, value / 100, value / 1000]
+    # "5,00" com duas casas é metro; "500" pode ser cm ou mm.
+    decimals = len(re.split(r'[.,]', match.group(1))[-1]) if re.search(r'[.,]', match.group(1)) else 0
+    return [value] if decimals >= 2 else [value, value / 100, value / 1000]
 
 
 def _references(document: CadDocument, unit_scale: float, notes: list[int], limit: int = 12) -> list[ScaleReference]:

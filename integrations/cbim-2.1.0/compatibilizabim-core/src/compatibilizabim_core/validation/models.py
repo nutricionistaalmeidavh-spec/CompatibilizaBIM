@@ -2,6 +2,8 @@ from __future__ import annotations
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
+from ..cad.scale import ScaleAssessment, ScaleConfirmation
+
 Discipline = Literal['architecture','structure','hydraulic','fire']
 
 class ValidationModel(BaseModel):
@@ -14,6 +16,8 @@ class ValidationThresholds(ValidationModel):
     max_unsupported_rate: float = Field(default=.15, ge=0, le=1)
     require_ifc_export: bool = True
     require_network_for_mep: bool = True
+    # Sem uma medida conferida por alguém, a conversão para antes de reconhecer qualquer peça.
+    require_scale_confirmation: bool = True
 
 class ValidationCase(ValidationModel):
     name: str
@@ -24,6 +28,7 @@ class ValidationCase(ValidationModel):
     expected_element_counts: dict[str,int] = Field(default_factory=dict)
     thresholds: ValidationThresholds = Field(default_factory=ValidationThresholds)
     resolve_xrefs: bool = True
+    scale_confirmation: ScaleConfirmation | None = None
 
 class DisciplineValidationReport(ValidationModel):
     case_name: str
@@ -76,6 +81,15 @@ class DisciplineValidationReport(ValidationModel):
     mean_confidence: float
     low_confidence_count: int
     review_pending_count: int
+    # Convertido é o que o programa fez; conferido é só o que uma pessoa marcou.
+    human_reviewed_count: int = 0
+    human_reviewed_rate: float = 0.0
+    candidate_by_layer: dict[str,int] = Field(default_factory=dict)
+    rejected_by_layer: dict[str,int] = Field(default_factory=dict)
+    pipe_length_m: float = 0.0
+    pipe_length_without_diameter_m: float = 0.0
+    pipes_without_diameter_by_layer: dict[str,int] = Field(default_factory=dict)
+    scale: ScaleAssessment | None = None
     network_count: int = 0
     xref_missing: list[str] = Field(default_factory=list)
     ifc_exported: bool = False
@@ -118,3 +132,4 @@ class RealDWGValidationBatch(ValidationModel):
     all_passed: bool
     production_evidence_eligible: bool
     blockers: list[str] = Field(default_factory=list)
+    scale_pending: dict[str,ScaleAssessment] = Field(default_factory=dict)

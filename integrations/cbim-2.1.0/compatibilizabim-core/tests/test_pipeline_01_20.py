@@ -14,5 +14,5 @@ def test_cumulative_pipeline_01_20_catalog_connectivity_intelligence_and_gateway
     _,_,project=CADToCBIMPipeline().run(doc,profile=profile,preferred_manufacturer='Amanco Wavin')
     assert any(r.type=='connects' for r in project.relations)
     af=[e for e in project.elements if e.properties.get('service')=='cold_water']; assert af and all(e.properties.get('catalog_manufacturer')=='Amanco Wavin' for e in af if e.type=='pipe')
-    assert project.metadata['recognition_intelligence']=='deterministic_evidence_v2'
+    assert project.metadata['recognition_intelligence']=='deterministic_evidence_v3'
     snap=CoreIntegrationGateway().snapshot(project); assert snap.quantities.totals_by_type['pipe']['length_m']>=5 and snap.network_count==2

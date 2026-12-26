@@ -88,7 +88,7 @@ class RevitBuildPlanCompiler:
                         geometry={"start": _pt(a), "end": _pt(b)},
                         parameters={
                             "segment_index": i,
-                            "diameter_m": float(element.diameter),
+                            "diameter_m": element.diameter,
                             "slope": element.slope,
                             "system_id": element.system_id,
                             "system_name": system.name if system else None,
