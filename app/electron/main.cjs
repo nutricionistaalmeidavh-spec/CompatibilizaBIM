@@ -5,6 +5,7 @@ const { openStudioWindow, returnToMainWindow, studioWorkspaceForViewer, studioVi
 const {cbimIfcGuid, resolveStudioIfcSource} = require('./studioIfc.cjs');
 const { createCbimApplication } = require('./cbimApplication.cjs');
 const { p2Request } = require('./p2Bridge.cjs');
+const { hydraulicsRequest, stopHydraulics } = require('./hydraulicsBridge.cjs');
 const { createJobQueue } = require('./cbimJobQueue.cjs');
 const cbimConversionQueue = createJobQueue((context,signal) => convertDwg({...context,signal}));
 const cbimApplication = createCbimApplication({
@@ -126,6 +127,9 @@ function runBimPython(args) {
   });
 }
 ipcMain.handle('bim:p2', (_event, request) => p2Request(request, { documentsDir: app.getPath('documents'), runPython: runBimPython }));
+ipcMain.handle('bim:hydraulics', (_event, request) => hydraulicsRequest(request, {
+  documentsDir: app.getPath('documents'), appSourceDir: path.join(__dirname, '..'), resourcesDir: process.resourcesPath, openPath: file => shell.openPath(file)
+}));
 ipcMain.handle('bim:generate-viewer-base64', async (_event, files) => { validateSources(files); const root = path.join(app.getPath('documents'), 'Engenharia360', 'BIM', 'models'); fs.mkdirSync(root, { recursive: true }); const paths = []; for (const file of files || []) { const target = path.join(root, `${require('node:crypto').randomUUID()}-${path.basename(file.name).replace(/[^a-zA-Z0-9._-]/g, '_')}`); fs.writeFileSync(target, Buffer.from(String(file.base64), 'base64')); paths.push(target); } const output = path.join(root, `../viewer-${Date.now()}.html`); await runBimPython(['-m', 'compatibilizabim.viewer_cli', ...paths, '--out', output]); await shell.openPath(output); return { output, paths }; });
 // Isolated inline viewer generation: preserve the native IfcOpenShell mesh renderer,
  // but never navigate away from the canonical React application.
@@ -271,6 +275,7 @@ app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(
 
 app.on('before-quit', ()=>{
   cbimConversionQueue.cancelAll();
+  stopHydraulics();
   for(const control of activeBimProcesses.values())control.stop();
   stopAllStudios();
 });

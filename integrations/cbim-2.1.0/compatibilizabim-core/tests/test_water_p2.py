@@ -149,3 +149,13 @@ def test_from_the_drawing_to_the_pressure(tmp_path):
     result = calculate_water(net, WaterRequest(source={'point': start, 'water_level_m': level}, fixtures=[{'point': e, 'kind': 'shower'} for e in ends]))
     assert all(3 < p.pressure_mca < 4 for p in result.points)
     assert {f for r in result.stretches for f in r.fittings} == {'Tê, passagem direta', 'Tê, saída lateral'}
+
+
+def test_epanet_runs_from_a_folder_with_accents(tmp_path, monkeypatch, capsys):
+    from compatibilizabim_core.hydraulics import cli
+    folder = tmp_path / 'José Antônio'
+    folder.mkdir()
+    monkeypatch.setattr('tempfile.tempdir', str(folder))
+    assert cli.main(['--self-test']) == 0
+    assert '"ok": true' in capsys.readouterr().out
+    assert not list(folder.iterdir())

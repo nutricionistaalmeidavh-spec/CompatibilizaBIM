@@ -42,6 +42,12 @@ try {
   $bridgeExe = Join-Path $bridgeOut 'CompatibilizaBIM.ACadSharpBridge.exe'
   if (-not (Test-Path $bridgeExe)) { throw "ACadSharp .exe não foi produzido." }
 
+  # A memória de cálculo mostra o commit que montou este programa.
+  $commit = (git -C $root rev-parse HEAD)
+  Assert-Exit 'Leitura do commit'
+  $stamp = Join-Path $core 'src\compatibilizabim_core\_build.json'
+  [IO.File]::WriteAllText($stamp, (@{ commit = $commit } | ConvertTo-Json -Compress))
+
   $script = Join-Path $root 'scripts\p1_runtime_entry.py'
   $dist = Join-Path $stage 'pyinstaller-dist'
   $pyArgs = @(
@@ -53,6 +59,7 @@ try {
     '--hidden-import', 'trimesh', '--hidden-import', 'networkx',
     '--collect-all', 'ifcopenshell', '--collect-all', 'shapely', '--collect-all', 'rapidfuzz',
     '--collect-all', 'ifctester', '--collect-all', 'xmlschema', '--collect-all', 'elementpath', '--collect-data', 'compatibilizabim_core',
+    '--collect-all', 'wntr', '--collect-all', 'typst',
     '--collect-all', 'ezdxf', '--collect-all', 'cryptography',
     '--collect-all', 'pydantic', '--collect-all', 'sympy', '--collect-all', 'mpmath', $script
   )
@@ -63,6 +70,10 @@ try {
   if (-not (Test-Path $runtimeExe)) { throw 'cbim-runtime.exe não foi produzido' }
   & $runtimeExe health
   Assert-Exit 'Smoke do runtime autocontido'
+  $calc = (& $runtimeExe hydraulics --self-test) | Select-Object -Last 1 | ConvertFrom-Json
+  Assert-Exit 'Cálculo de água e memória em PDF no runtime'
+  if ($calc.pdf_bytes -lt 1000 -or $calc.check_difference_mca -gt 0.05) { throw 'O cálculo de água não fechou no runtime' }
+  if ($calc.commit -ne $commit) { throw 'A memória não mostra o commit desta montagem' }
 
   if ($IssuerPublicKeyPath) {
     if (-not (Test-Path -LiteralPath $IssuerPublicKeyPath)) { throw 'Chave pública do emissor não encontrada' }

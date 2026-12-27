@@ -38,7 +38,7 @@ def test_units_slope_and_origin_of_every_stretch(sewer):
     assert {n: r.units for n, r in rows.items()} == {toilet: 6, basin: 4, junction: 10, box: 10}
     assert result.total_units == 10
     assert rows[toilet].slope == pytest.approx(.01) and rows[toilet].slope_origin == 'texto do desenho'
-    assert rows[box].slope == pytest.approx(.02) and 'informada' in rows[box].slope_origin
+    assert rows[box].slope == pytest.approx(.02) and rows[box].slope_origin == 'valor geral informado'
     assert all(r.diameter_origin == 'texto ao lado do tubo' for r in result.stretches)
     assert (rows[toilet].role, rows[box].role) == ('Ramal', 'Subcoletor')
     assert rows[junction].fixtures and len(rows[junction].fixtures) == 3

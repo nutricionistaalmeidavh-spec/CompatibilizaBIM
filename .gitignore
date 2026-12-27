@@ -34,3 +34,4 @@ app/dist-installers/
 license/
 *private*.pem
 *.pfx
+integrations/cbim-2.1.0/compatibilizabim-core/src/compatibilizabim_core/_build.json

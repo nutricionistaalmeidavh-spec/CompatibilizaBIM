@@ -72,6 +72,8 @@ ROLE_NAMES = {'branch': 'Ramal', 'collector': 'Subcoletor', 'stack': 'Tubo de qu
 
 
 def _limit(role: str, nominal: float, slope: float | None, storeys: int) -> tuple[float | None, str | None]:
+    # Bitola em polegada convertida, como 101,6 e 76,2, usa a linha de 100 e 75.
+    nominal = next((d for d in (40, 50, 75, 100, 150, 200, 250, 300, 400) if abs(d - nominal) <= 2.5), nominal)
     if role == 'branch':
         return tables.BRANCH_LIMITS.get(nominal), tables.BRANCH_LIMITS_SOURCE
     if role == 'stack':
@@ -131,11 +133,11 @@ def calculate_sewer(network: PipeNetwork, request: SewerRequest) -> SewerResult:
             if role == 'stack':
                 slope, slope_origin = None, 'vertical'
             elif s.id in request.slopes:
-                slope, slope_origin = request.slopes[s.id], 'informada no trecho'
+                slope, slope_origin = request.slopes[s.id], 'informada para o trecho'
             elif s.slope:
                 slope, slope_origin = s.slope, s.slope_origin or 'modelo'
             elif request.default_slope:
-                slope, slope_origin = request.default_slope, 'informada para os trechos sem declividade'
+                slope, slope_origin = request.default_slope, 'valor geral informado'
             else:
                 slope, slope_origin = None, 'não informada'
             notes = []
@@ -169,7 +171,7 @@ def calculate_sewer(network: PipeNetwork, request: SewerRequest) -> SewerResult:
     hypotheses = ['O esgoto corre das pontas para o ponto de saída escolhido.',
                   'Trecho até a primeira caixa entra como ramal; depois dela, como subcoletor. O papel pode ser trocado trecho a trecho.',
                   'A caixa conta como um ponto, sem queda própria.']
-    if any(r.slope_origin.startswith('informada para') for r in rows):
+    if any(r.slope_origin == 'valor geral informado' for r in rows):
         hypotheses.append(f'Nos trechos sem declividade no desenho usei {100 * request.default_slope:g}%, como informado.')
     if loose:
         hypotheses.append(f'{len(loose)} ponta(s) sem aparelho entraram com zero unidade.')

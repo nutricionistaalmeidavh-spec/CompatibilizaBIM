@@ -5,6 +5,7 @@ Supported commands:
     cbim-runtime.exe health
     cbim-runtime.exe validate-dwg|validate-dxf ...
     cbim-runtime.exe studio prepare|verify|serve ...
+    cbim-runtime.exe hydraulics --workspace PASTA --request PEDIDO.json
     cbim-runtime.exe ifc-clash modelA.ifc modelB.ifc ...
     cbim-runtime.exe ifc-viewer model.ifc ... --out view.html
     cbim-runtime.exe ifc-legacy modelA.ifc modelB.ifc ...
@@ -18,7 +19,7 @@ import sys
 def main(argv: list[str] | None = None) -> int:
     args = list(argv if argv is not None else sys.argv[1:])
     if not args:
-        print("Uso: cbim-runtime.exe health|validate-dwg|validate-dxf|studio|p2|ifc-clash|ifc-viewer|ifc-legacy", file=sys.stderr)
+        print("Uso: cbim-runtime.exe health|validate-dwg|validate-dxf|studio|hydraulics|p2|ifc-clash|ifc-viewer|ifc-legacy", file=sys.stderr)
         return 2
     command, *options = args
     if command == 'health':
@@ -48,6 +49,8 @@ def main(argv: list[str] | None = None) -> int:
         from compatibilizabim.p2_workflow import main as cli
     elif command == 'studio':
         from compatibilizabim_core.desktop.p1_launcher import main as cli
+    elif command == 'hydraulics':
+        from compatibilizabim_core.hydraulics.cli import main as cli
     elif command == 'ifc-clash':
         from compatibilizabim.bridge_cli import main as cli
     elif command == 'ifc-viewer':

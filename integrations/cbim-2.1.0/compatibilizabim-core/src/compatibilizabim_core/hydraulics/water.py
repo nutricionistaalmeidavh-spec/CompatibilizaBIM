@@ -5,10 +5,10 @@ recebe a diferença entre a vazão que chega e as que saem; assim todo trecho fi
 """
 from __future__ import annotations
 
+import contextlib
 import math
 import tempfile
 from collections import defaultdict
-from pathlib import Path
 from typing import Literal
 
 from pydantic import Field
@@ -142,13 +142,13 @@ class _Pipe:
         self.used: list[str] = []
 
 
-def _tree(pipes: list[_Pipe], root: str) -> tuple[dict[str, tuple[str, _Pipe]], list[str], bool]:
-    """Pai de cada ponto a partir da origem, a ordem de visita e se a rede tem anel."""
+def _tree(pipes: list[_Pipe], root: str) -> tuple[dict[str, tuple[str, _Pipe]], list[str], list[str]]:
+    """Pai de cada ponto a partir da origem, a ordem de visita e os trechos que fecham anel."""
     neighbours = defaultdict(list)
     for p in pipes:
         neighbours[p.a].append((p.b, p))
         neighbours[p.b].append((p.a, p))
-    parent, order, looped, stack = {}, [root], False, [root]
+    parent, order, looped, stack = {}, [root], [], [root]
     used = set()
     while stack:
         n = stack.pop()
@@ -157,7 +157,7 @@ def _tree(pipes: list[_Pipe], root: str) -> tuple[dict[str, tuple[str, _Pipe]], 
                 continue
             used.add(p.id)
             if other == root or other in parent:
-                looped = True
+                looped.append(p.id)
                 continue
             parent[other] = (n, p)
             order.append(other)
@@ -181,8 +181,9 @@ def _solve_epanet(pipes, demands_lps, elevations, root, level, request, roughnes
             wn.add_junction(n, base_demand=demands_lps.get(n, 0) / 1000, elevation=z)
     for p in pipes:
         wn.add_pipe(p.id, p.a, p.b, length=max(p.length, .01), diameter=p.internal_m, roughness=rough, minor_loss=p.k)
-    with tempfile.TemporaryDirectory(prefix='cbim-agua-') as folder:
-        results = wntr.sim.EpanetSimulator(wn).run_sim(file_prefix=str(Path(folder, 'rede')))
+    # O EPANET não abre caminho com acento no Windows. Dentro da pasta, só o nome do arquivo chega a ele.
+    with tempfile.TemporaryDirectory(prefix='cbim-agua-') as folder, contextlib.chdir(folder):
+        results = wntr.sim.EpanetSimulator(wn).run_sim(file_prefix='rede')
     head = results.node['head'].iloc[0]
     flow = results.link['flowrate'].iloc[0]
     return {n: float(head[n]) for n in elevations}, {p.id: float(flow[p.id]) for p in pipes}
@@ -239,7 +240,7 @@ def calculate_water(network: PipeNetwork, request: WaterRequest) -> WaterResult:
     if looped:
         needed = {s.id for s in stretches}
         if request.demand == 'probable':
-            raise HydraulicInputError('A rede tem anel, e a vazão provável por trecho só vale em rede ramificada. Use os pontos abertos ao mesmo tempo.')
+            raise HydraulicInputError('A rede tem anel, e a vazão provável por trecho só vale em rede ramificada. Tire do cálculo o trecho que fica fechado, ou use os pontos abertos ao mesmo tempo.', looped)
     else:
         needed = set()
         for f in request.fixtures:
