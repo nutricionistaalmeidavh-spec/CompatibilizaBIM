@@ -331,6 +331,13 @@ class P2Service:
             if fmt not in ('bcf','csv','pdf'): raise ValueError('Formato de pendências deve ser BCF, CSV ou PDF')
             path=base/('issues.'+fmt)
             service_export=ExportService()
+            version=str(params.get('version') or '3.0')
+            if version not in ('2.1','3.0'): raise ValueError('Versão de BCF deve ser 2.1 ou 3.0')
+            if fmt=='bcf' and version=='2.1':
+                summary,files=service_export.write_bcf_for_autodesk(store,base,author=author,name='compatibiliza-'+project_id)
+                parts=[{'name':f.name,'base64':base64.b64encode(f.read_bytes()).decode('ascii')} for f in files]
+                if sum(len(f['base64']) for f in parts)>7_000_000:raise ValueError('BCF grande demais para transferência IPC; exporte por partes')
+                return {**parts[0],'files':parts,'issue_count':summary.issue_count,'format':'BCF-2.1'}
             if fmt=='bcf': summary=service_export.write_bcf(store,path,author=author)
             elif fmt=='csv': summary=service_export.write_csv(store,path)
             else: summary=service_export.write_pdf(store,path,author=author)

@@ -77,6 +77,8 @@ try {
   if ($calc.pdf_bytes -lt 1000 -or $calc.check_difference_mca -gt 0.05) { throw 'O cálculo de água não fechou no runtime' }
   & $runtimeExe frame --self-test
   Assert-Exit 'Pórtico de teste no runtime'
+  & $runtimeExe georef --self-test
+  Assert-Exit 'Posição no mapa no runtime'
   & $runtimeExe concrete --self-test
   Assert-Exit 'Segunda conta de concreto no runtime'
   if ($calc.commit -ne $commit) { throw 'A memória não mostra o commit desta montagem' }

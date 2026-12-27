@@ -27,14 +27,38 @@ def execute(source: Path, body: dict) -> dict:
     raise GeorefError('Pedido desconhecido.')
 
 
+def self_test() -> dict:
+    """Grava um terreno num IFC, amarra ao mapa e lê de volta: prova que o motor instalado está inteiro."""
+    import tempfile
+
+    from cbim_sdk import CBIMProject
+    from cbim_sdk.models import Column, Point3D, Site
+
+    from ..ifc import IFCBridge
+    project = CBIMProject(name='Teste', sites=[Site(name='Terreno')], elements=[Column(name='P1', center=Point3D(x=1, y=1, z=0), width=.2, depth=.4, height=3)])
+    with tempfile.TemporaryDirectory() as folder:
+        source = IFCBridge().export(project, Path(folder) / 'a.ifc')
+        body = {'action': 'write', 'output': str(Path(folder) / 'b.ifc'), 'request': {'crs': 'EPSG:31983', 'mode': 'angle', 'angle_deg': 30, 'first': {'x': 0, 'y': 0, 'easting': 208188.493, 'northing': 7655620.949}}}
+        found = execute(source, body)['inspection']
+    if abs(found['easting'] - 208188.493) > .001 or abs(found['latitude'] + 21.1775) > 1e-6:
+        raise SystemExit('A posição lida de volta não é a gravada.')
+    return {'latitude': found['latitude'], 'longitude': found['longitude']}
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog='georef')
-    parser.add_argument('--ifc', required=True)
-    parser.add_argument('--request', required=True)
+    parser.add_argument('--ifc')
+    parser.add_argument('--request')
+    parser.add_argument('--self-test', action='store_true')
     args = parser.parse_args(argv)
+    if not args.self_test and not (args.ifc and args.request):
+        parser.error('informe --ifc e --request')
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, 'reconfigure'):
             stream.reconfigure(encoding='utf-8')
+    if args.self_test:
+        print(json.dumps({'ok': True, **self_test()}, ensure_ascii=False))
+        return 0
     try:
         answer = {'ok': True, **execute(Path(args.ifc), json.loads(Path(args.request).read_text(encoding='utf-8')))}
     except GeorefError as error:

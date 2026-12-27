@@ -26,26 +26,49 @@ class ExportService:
     """Export persisted BIM issues to exchange/report formats."""
 
     BCF_VERSION = "3.0"
+    # O importador da Autodesk (Revit, Navisworks e Construction Cloud) só aceita a 2.1, com estes limites.
+    AUTODESK_VERSION = "2.1"
+    AUTODESK_TOPICS = 60
 
     def __init__(self, clock: Callable[[], datetime] | None = None) -> None:
         self.clock = clock or (lambda: datetime.now(timezone.utc))
 
+    def write_bcf_for_autodesk(self, store_path: Path, folder: Path, *, author: str, name: str) -> tuple[ExportSummary, list[Path]]:
+        """BCF 2.1 em pacotes de até 60 pendências, que é o que a importação aceita por vez."""
+        issues = IssueStore(store_path).load()
+        size = self.AUTODESK_TOPICS
+        parts = [issues[i:i + size] for i in range(0, len(issues), size)] or [[]]
+        files = []
+        for index, part in enumerate(parts, 1):
+            suffix = f"-{index}-de-{len(parts)}" if len(parts) > 1 else ""
+            files.append(Path(folder) / f"{name}{suffix}.bcf")
+            self._write_archive(part, files[-1], author=author, version=self.AUTODESK_VERSION)
+        return _summary(issues), files
+
     def write_bcf(self, store_path: Path, output: Path, *, author: str) -> ExportSummary:
+        issues = IssueStore(store_path).load()
+        self._write_archive(issues, output, author=author, version=self.BCF_VERSION)
+        return _summary(issues)
+
+    def _write_archive(self, issues: Iterable[BimIssue], output: Path, *, author: str, version: str) -> None:
         author_clean = author.strip()
         if not author_clean:
             raise ValueError("author não pode ser vazio")
-        issues = IssueStore(store_path).load()
+        issues = list(issues)
         output = Path(output)
         output.parent.mkdir(parents=True, exist_ok=True)
 
         with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-            archive.writestr("bcf.version", _xml_bytes(_bcf_version()))
+            archive.writestr("bcf.version", _xml_bytes(_bcf_version(version)))
+            if version == "3.0":
+                # Parte obrigatória do pacote 3.0: os valores que as pendências usam.
+                archive.writestr("extensions.xml", _xml_bytes(_extensions_xml(issues, author_clean)))
             for issue in issues:
                 topic_guid = _stable_guid("topic", issue.issue_id)
                 viewpoint_guid = _stable_guid("viewpoint", issue.issue_id)
                 viewpoint_name = f"{viewpoint_guid}.bcfv"
                 snapshot_name = _snapshot_name(issue, viewpoint_guid)
-                markup = _markup_xml(
+                markup = (_markup_xml if version == "3.0" else _markup_xml_21)(
                     issue,
                     topic_guid=topic_guid,
                     viewpoint_guid=viewpoint_guid,
@@ -53,15 +76,13 @@ class ExportService:
                     snapshot_name=snapshot_name,
                     author=author_clean,
                 )
-                visinfo = _viewpoint_xml(issue, viewpoint_guid=viewpoint_guid)
+                visinfo = _viewpoint_xml(issue, viewpoint_guid=viewpoint_guid, version=version)
                 archive.writestr(f"{topic_guid}/markup.bcf", _xml_bytes(markup))
                 archive.writestr(f"{topic_guid}/{viewpoint_name}", _xml_bytes(visinfo))
                 if snapshot_name and issue.screenshot:
                     screenshot = Path(issue.screenshot)
                     if screenshot.is_file():
                         archive.write(screenshot, f"{topic_guid}/{snapshot_name}")
-
-        return _summary(issues)
 
     def write_csv(self, store_path: Path, output: Path) -> ExportSummary:
         issues = IssueStore(store_path).load()
@@ -210,8 +231,92 @@ def _summary(issues: Iterable[BimIssue]) -> ExportSummary:
     )
 
 
-def _bcf_version() -> ET.Element:
-    return ET.Element("Version", {"VersionId": ExportService.BCF_VERSION})
+def _bcf_version(version: str) -> ET.Element:
+    root = ET.Element("Version", {"VersionId": version})
+    if version == "2.1":
+        ET.SubElement(root, "DetailedVersion").text = version
+    return root
+
+
+def _labels(issue: BimIssue) -> list[str]:
+    return [label for label in dict.fromkeys([issue.discipline_a, issue.discipline_b, issue.source_rule_name]) if label]
+
+
+def _extensions_xml(issues: list[BimIssue], author: str) -> ET.Element:
+    root = ET.Element("Extensions")
+    users = {author, *(i.assignee for i in issues if i.assignee), *(c.author for i in issues for c in i.comments if c.author)}
+    for group, item, values in (
+        ("TopicTypes", "TopicType", {"Clash"}),
+        ("TopicStatuses", "TopicStatus", {"Open", "InReview", "Closed"}),
+        ("Priorities", "Priority", {i.severity for i in issues if i.severity}),
+        ("TopicLabels", "TopicLabel", {label for i in issues for label in _labels(i)}),
+        ("Users", "User", users),
+    ):
+        if values:
+            node = ET.SubElement(root, group)
+            for value in sorted(values):
+                ET.SubElement(node, item).text = value
+    return root
+
+
+def _cut(text: str, limit: int) -> str:
+    return text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
+
+
+def _description(issue: BimIssue) -> str:
+    metric = "Distância" if issue.source_rule_id == "clearance" else "Profundidade"
+    text = (
+        f"Regra: {issue.source_rule_name}. Pavimento: {issue.storey or '-'}. "
+        f"{metric}: {issue.depth_m * 1000.0:.1f} mm. "
+        f"Elementos: {issue.a_ifc_class} {issue.a_name or issue.a_global_id} x "
+        f"{issue.b_ifc_class} {issue.b_name or issue.b_global_id}."
+    )
+    return text + (f" Motivo de ignorar: {issue.ignored_reason}." if issue.ignored_reason else "")
+
+
+def _markup_xml_21(
+    issue: BimIssue,
+    *,
+    topic_guid: str,
+    viewpoint_guid: str,
+    viewpoint_name: str,
+    snapshot_name: str | None,
+    author: str,
+) -> ET.Element:
+    """A 2.1 tem outra ordem: arquivos direto no Header, um Labels por etiqueta, comentários e vistas fora do Topic."""
+    root = ET.Element("Markup")
+    header = ET.SubElement(root, "Header")
+    for filename in dict.fromkeys([issue.file_a, issue.file_b]):
+        if filename:
+            ET.SubElement(ET.SubElement(header, "File", {"isExternal": "true"}), "Filename").text = Path(filename).name
+    if not len(header):
+        root.remove(header)
+    topic = ET.SubElement(root, "Topic", {"Guid": topic_guid, "TopicType": "Clash", "TopicStatus": _bcf_status(issue.status)})
+    ET.SubElement(topic, "Title").text = _cut(issue.title or issue.issue_id, 100)
+    ET.SubElement(topic, "Priority").text = issue.severity
+    for label in _labels(issue):
+        ET.SubElement(topic, "Labels").text = label
+    ET.SubElement(topic, "CreationDate").text = _xml_datetime(issue.created_at)
+    ET.SubElement(topic, "CreationAuthor").text = author
+    ET.SubElement(topic, "ModifiedDate").text = _xml_datetime(issue.updated_at or issue.created_at)
+    ET.SubElement(topic, "ModifiedAuthor").text = author
+    if issue.due_date:
+        ET.SubElement(topic, "DueDate").text = _xml_datetime(issue.due_date)
+    if issue.assignee:
+        ET.SubElement(topic, "AssignedTo").text = issue.assignee
+    ET.SubElement(topic, "Description").text = _cut(f"{issue.issue_id}. {_description(issue)}", 1000)
+    for comment in issue.comments:
+        node = ET.SubElement(root, "Comment", {"Guid": _stable_guid("comment", issue.issue_id, comment.comment_id)})
+        ET.SubElement(node, "Date").text = _xml_datetime(comment.created_at)
+        ET.SubElement(node, "Author").text = comment.author
+        ET.SubElement(node, "Comment").text = comment.text
+        ET.SubElement(node, "Viewpoint", {"Guid": viewpoint_guid})
+    view = ET.SubElement(root, "Viewpoints", {"Guid": viewpoint_guid})
+    ET.SubElement(view, "Viewpoint").text = viewpoint_name
+    if snapshot_name:
+        ET.SubElement(view, "Snapshot").text = snapshot_name
+    ET.SubElement(view, "Index").text = "0"
+    return root
 
 
 def _markup_xml(
@@ -245,9 +350,8 @@ def _markup_xml(
     ET.SubElement(topic, "Title").text = issue.title
     ET.SubElement(topic, "Priority").text = issue.severity
     labels = ET.SubElement(topic, "Labels")
-    for label in dict.fromkeys([issue.discipline_a, issue.discipline_b, issue.source_rule_name]):
-        if label:
-            ET.SubElement(labels, "Label").text = label
+    for label in _labels(issue):
+        ET.SubElement(labels, "Label").text = label
     ET.SubElement(topic, "CreationDate").text = _xml_datetime(issue.created_at)
     ET.SubElement(topic, "CreationAuthor").text = author
     ET.SubElement(topic, "ModifiedDate").text = _xml_datetime(issue.updated_at or issue.created_at)
@@ -256,16 +360,7 @@ def _markup_xml(
         ET.SubElement(topic, "DueDate").text = _xml_datetime(issue.due_date)
     if issue.assignee:
         ET.SubElement(topic, "AssignedTo").text = issue.assignee
-    metric = "Distância" if issue.source_rule_id == "clearance" else "Profundidade"
-    description = (
-        f"Regra: {issue.source_rule_name}. Pavimento: {issue.storey or '-'}. "
-        f"{metric}: {issue.depth_m * 1000.0:.1f} mm. "
-        f"Elementos: {issue.a_ifc_class} {issue.a_name or issue.a_global_id} x "
-        f"{issue.b_ifc_class} {issue.b_name or issue.b_global_id}."
-    )
-    if issue.ignored_reason:
-        description += f" Motivo de ignorar: {issue.ignored_reason}."
-    ET.SubElement(topic, "Description").text = description
+    ET.SubElement(topic, "Description").text = _description(issue)
 
     if issue.comments:
         comments = ET.SubElement(topic, "Comments")
@@ -285,7 +380,7 @@ def _markup_xml(
     return root
 
 
-def _viewpoint_xml(issue: BimIssue, *, viewpoint_guid: str) -> ET.Element:
+def _viewpoint_xml(issue: BimIssue, *, viewpoint_guid: str, version: str = ExportService.BCF_VERSION) -> ET.Element:
     root = ET.Element("VisualizationInfo", {"Guid": viewpoint_guid})
     guids = [guid for guid in (issue.a_global_id, issue.b_global_id) if _valid_ifc_guid(guid)]
     if guids:
@@ -293,6 +388,8 @@ def _viewpoint_xml(issue: BimIssue, *, viewpoint_guid: str) -> ET.Element:
         selection = ET.SubElement(components, "Selection")
         for guid in guids:
             ET.SubElement(selection, "Component", {"IfcGuid": guid})
+        if version == "2.1":
+            ET.SubElement(components, "Visibility", {"DefaultVisibility": "true"})
 
     camera_point, direction, up = _camera(issue)
     perspective = ET.SubElement(root, "PerspectiveCamera")
@@ -300,7 +397,8 @@ def _viewpoint_xml(issue: BimIssue, *, viewpoint_guid: str) -> ET.Element:
     _point_xml(ET.SubElement(perspective, "CameraDirection"), direction)
     _point_xml(ET.SubElement(perspective, "CameraUpVector"), up)
     ET.SubElement(perspective, "FieldOfView").text = "45"
-    ET.SubElement(perspective, "AspectRatio").text = str(16.0 / 9.0)
+    if version == "3.0":
+        ET.SubElement(perspective, "AspectRatio").text = str(16.0 / 9.0)
     return root
 
 

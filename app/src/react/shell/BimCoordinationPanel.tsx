@@ -74,16 +74,17 @@ export function BimCoordinationPanel({db,project,onChange}:Props){
     setEditing('');setComment('');onChange();setNotice('Decisão registrada no histórico, com responsável e data.');
   }catch(e:any){setError(e.message||String(e));}
  };
- const exportIssues=async(format:'bcf'|'csv'|'pdf')=>{
+ const exportIssues=async(format:'bcf'|'csv'|'pdf',version='3.0')=>{
   setBusy(true);setError('');
   try{
    if(format==='bcf'&&latest?.proveniencia!=='ifcopenshell_real')throw Error('BCF com GUID IFC exige compatibilização por motor IFC real; não exporte bbox como IFC.');
    if(!(latest?.conflitos||[]).length)throw Error('Nenhum conflito para exportar.');
    const response=await runtime()?.p2?.({projectId:project.id,action:'bcf',
-     params:{projectId:project.id,issues:latest.conflitos,author:'CompatibilizaBIM Studio',format}});
+     params:{projectId:project.id,issues:latest.conflitos,author:'CompatibilizaBIM Studio',format,version}});
    if(!response?.base64)throw Error('BCF não retornou arquivo.');
-   fileDownload(response.name,bytes(response.base64),format==='bcf'?'application/zip':format==='pdf'?'application/pdf':'text/csv');
-   setNotice(response.format+' gerado com '+response.issue_count+' pendências rastreadas.');
+   const files=response.files||[response];
+   for(const file of files){fileDownload(file.name,bytes(file.base64),format==='bcf'?'application/zip':format==='pdf'?'application/pdf':'text/csv');await new Promise(done=>setTimeout(done,files.length>1?400:0));}
+   setNotice(response.format+' gerado com '+response.issue_count+' pendências rastreadas'+(files.length>1?', em '+files.length+' arquivos de até 60, o limite da importação da Autodesk.':'.'));
   }catch(e:any){setError(e.message||String(e));}finally{setBusy(false);}
  };
  return <section className="cbim-react-panel cbim-coordination"><div className="cbim-coordination-intro"><div><p className="cbim-coordination-overline">COORDENAÇÃO ESPACIAL · ESTUDO CANÔNICO</p><h2>Coordenação · Federação e conflitos (F4)</h2></div><span className="cbim-coordination-engine">{latest?.proveniencia==='ifcopenshell_real'?'Motor IfcOpenShell · IFC':latest?.proveniencia==='manifesto_bbox'?'Motor de envelopes · JSON':'Aguardando análise validada'}</span></div>
@@ -102,7 +103,7 @@ export function BimCoordinationPanel({db,project,onChange}:Props){
     <label>Afastamento (m)<input type="number" min="0" max="100" step="any" value={clearance} onChange={e=>setClearance(e.target.value)}/></label>
    </div>
    <div className="cbim-react-toolbar"><button disabled={busy||picked.length<2} onClick={()=>void execute()}>{busy?'Analisando…':'Executar federação ('+picked.length+' modelos)'}</button>
-    <button disabled={busy||!latest?.conflitos?.length||latest.proveniencia!=='ifcopenshell_real'} onClick={()=>void exportIssues('bcf')}>Exportar BCF 3.0 (IFC)</button><button disabled={busy||!latest?.conflitos?.length} onClick={()=>void exportIssues('csv')}>Pendências CSV</button><button disabled={busy||!latest?.conflitos?.length} onClick={()=>void exportIssues('pdf')}>Relatório PDF</button></div>
+    <button disabled={busy||!latest?.conflitos?.length||latest.proveniencia!=='ifcopenshell_real'} onClick={()=>void exportIssues('bcf','2.1')}>BCF para Revit e Navisworks</button><button disabled={busy||!latest?.conflitos?.length||latest.proveniencia!=='ifcopenshell_real'} onClick={()=>void exportIssues('bcf')}>Exportar BCF 3.0 (IFC)</button><button disabled={busy||!latest?.conflitos?.length} onClick={()=>void exportIssues('csv')}>Pendências CSV</button><button disabled={busy||!latest?.conflitos?.length} onClick={()=>void exportIssues('pdf')}>Relatório PDF</button></div>
    </details>
    {latest&&<p className="studio-muted">Última execução: {latest.criado_em} · {latest.proveniencia||'motor não identificado'} · {(latest.conflitos||[]).length} pendências · {latestModels?latestModels.length+' modelos':'modelos participantes não registrados (análise legada)'}.</p>}
    {revisions&&<p role="status">Comparação com execução anterior: {revisions.novos.length} novos · {revisions.persistentes.length} persistentes · {revisions.reaparecidos.length} com evidência alterada · {revisions.naoObservados.length} não observados (sem resolução automática).</p>}
