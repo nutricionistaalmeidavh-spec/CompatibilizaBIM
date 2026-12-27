@@ -230,6 +230,7 @@ jobs:
           node scripts/qa/ifcViewerSmoke.cjs
           node scripts/qa/frameSmoke.cjs
           node scripts/qa/concreteSmoke.cjs
+          node scripts/qa/exchangeSmoke.cjs
       - name: Abrir um IFC de 100 MB com dois núcleos
         env:
           QA_MAX_SECONDS: '120'

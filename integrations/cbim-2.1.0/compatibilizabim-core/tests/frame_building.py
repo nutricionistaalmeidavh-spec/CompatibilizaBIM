@@ -20,7 +20,9 @@ class Building:
         self.context = f.create_entity('IfcGeometricRepresentationContext', None, 'Model', 3, 1e-5, origin)
         self.project = f.create_entity('IfcProject', self._id(), None, 'Prédio de teste', RepresentationContexts=[self.context], UnitsInContext=f.create_entity('IfcUnitAssignment', units))
         self.building = f.create_entity('IfcBuilding', self._id(), None, 'Prédio')
-        f.create_entity('IfcRelAggregates', self._id(), None, None, None, self.project, [self.building])
+        site = f.create_entity('IfcSite', self._id(), None, 'Terreno', ObjectPlacement=f.create_entity('IfcLocalPlacement', None, f.create_entity('IfcAxis2Placement3D', self._p(0, 0, 0))), CompositionType='ELEMENT')
+        f.create_entity('IfcRelAggregates', self._id(), None, None, None, self.project, [site])
+        f.create_entity('IfcRelAggregates', self._id(), None, None, None, site, [self.building])
         self.inside: dict = {}
         self.of: dict = {}
 

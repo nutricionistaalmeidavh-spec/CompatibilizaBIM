@@ -261,6 +261,21 @@ class _ModelWriter:
         now = int(time.time())
         self.owner = self.new('IfcOwnerHistory', user, application, None, 'ADDED', now, None, None, now)
 
+    def _map_position(self):
+        """Posição no mapa, quando o projeto foi amarrado a um fuso do SIRGAS 2000."""
+        from ..georef.ifc import Transform
+        from ..georef.utm import zone_of
+        data, crs = self.project.metadata, self.project.coordinate_reference
+        crs = data.get('projected_crs') or crs
+        if data.get('coordinate_mode') != 'local' or data.get('survey_origin_easting') is None:
+            return None
+        try:
+            zone_of(str(crs))
+        except ValueError:
+            return None
+        position = Transform(easting=data['survey_origin_easting'], northing=data['survey_origin_northing'], angle_deg=data.get('survey_rotation_deg') or 0.)
+        return str(crs), position, float(data.get('survey_origin_elevation') or 0.)
+
     def _write_structure(self):
         project = self.project
         site = project.sites[0] if project.sites else None
@@ -277,7 +292,9 @@ class _ModelWriter:
         ifc_project = self.new(
             'IfcProject', _guid(project.id), self.owner, project.name,
             RepresentationContexts=[context], UnitsInContext=self.new('IfcUnitAssignment', units))
-        site_z = _num(site.elevation) if site else 0.
+        on_map = self._map_position()
+        # As peças já saem na cota do projeto. Com a altitude na posição do mapa, o terreno fica no zero para não somar duas vezes.
+        site_z = _num(site.elevation) if site and not on_map else 0.
         site_place = self._placement((0., 0., site_z))
         ifc_site = self.new(
             'IfcSite', _guid(site.id if site else project.id + 'site'), self.owner, site.name if site else 'Site',
@@ -288,6 +305,10 @@ class _ModelWriter:
             'IfcBuilding', _guid(building.id if building else project.id + 'building'), self.owner,
             building.name if building else 'Building', ObjectPlacement=building_place, CompositionType='ELEMENT')
         self.new('IfcRelAggregates', _guid(project.id + 'building-rel'), self.owner, None, None, ifc_site, [ifc_building])
+
+        if on_map:
+            from ..georef.ifc import write_georeference
+            write_georeference(self.model, *on_map)
 
         self.storeys: dict[str | None, tuple[Any, float]] = {}
         levels = [(s.id, s.id, s.name, _num(s.elevation)) for s in project.storeys] or [(None, project.id + 'storey', 'Storey', 0.)]

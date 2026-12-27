@@ -7,6 +7,7 @@ Supported commands:
     cbim-runtime.exe studio prepare|verify|serve ...
     cbim-runtime.exe hydraulics --workspace PASTA --request PEDIDO.json
     cbim-runtime.exe frame --ifc MODELO.ifc --folder PASTA --request PEDIDO.json
+    cbim-runtime.exe georef --ifc MODELO.ifc --request PEDIDO.json
     cbim-runtime.exe concrete --request PEDIDO.json
     cbim-runtime.exe ifc-clash modelA.ifc modelB.ifc ...
     cbim-runtime.exe ifc-viewer model.ifc ... --out view.html
@@ -21,7 +22,7 @@ import sys
 def main(argv: list[str] | None = None) -> int:
     args = list(argv if argv is not None else sys.argv[1:])
     if not args:
-        print("Uso: cbim-runtime.exe health|validate-dwg|validate-dxf|studio|hydraulics|frame|concrete|p2|ifc-clash|ifc-viewer|ifc-legacy", file=sys.stderr)
+        print("Uso: cbim-runtime.exe health|validate-dwg|validate-dxf|studio|hydraulics|frame|georef|concrete|p2|ifc-clash|ifc-viewer|ifc-legacy", file=sys.stderr)
         return 2
     command, *options = args
     if command == 'health':
@@ -55,6 +56,8 @@ def main(argv: list[str] | None = None) -> int:
         from compatibilizabim_core.hydraulics.cli import main as cli
     elif command == 'frame':
         from compatibilizabim_core.frame.cli import main as cli
+    elif command == 'georef':
+        from compatibilizabim_core.georef.cli import main as cli
     elif command == 'concrete':
         from compatibilizabim_core.concrete.second_opinion import main as cli
     elif command == 'ifc-clash':

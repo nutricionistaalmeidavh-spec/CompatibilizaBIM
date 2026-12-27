@@ -153,3 +153,50 @@ def test_finance_includes_unmeasured_months_and_unlinked_costs(tmp_path):
     assert [r['period'] for r in curve] == ['2026-12','2027-01','2027-02']
     assert curve[-1]['variance'] == -55
     assert all(r['measured_cumulative']==0 for r in curve)
+
+def _bcf_issues(count):
+    return [{'aGlobalId':f'{n:022d}','bGlobalId':'1234567890123456789012','aNome':'Tubo '+'muito comprido '*12,
+      'aClasse':'IfcPipeSegment','bClasse':'IfcWall','modo':'intersection','ponto':[1,2,3],'distanciaM':0.01,
+      'origens':['HID.ifc','ARQ.ifc'],'status':'em_revisao','responsavel':'Coordenação'} for n in range(count)]
+
+def _check_with_official_schemas(content,version):
+    """Confere cada parte do pacote nos esquemas que a buildingSMART publica."""
+    import io,zipfile
+    from pathlib import Path
+    import xmlschema
+    folder=Path(__file__).parent/'fixtures'/'bcf'/version
+    parts={'markup.bcf':'markup','.bcfv':'visinfo','bcf.version':'version','extensions.xml':'extensions'}
+    schemas={name:xmlschema.XMLSchema(str(folder/(name+'.xsd'))) for name in set(parts.values()) if (folder/(name+'.xsd')).exists()}
+    with zipfile.ZipFile(io.BytesIO(content)) as arc:
+        for name in arc.namelist():
+            kind=next((v for k,v in parts.items() if name.endswith(k)),None)
+            if kind:schemas[kind].validate(io.BytesIO(arc.read(name)))
+        return {n:arc.read(n) for n in arc.namelist()}
+
+def test_bcf_for_autodesk_fits_the_import_limits(tmp_path):
+    import base64
+    from xml.etree import ElementTree as ET
+    result=P2Service(tmp_path).execute('bcf',{'projectId':'study-a','author':'Equipe BIM','version':'2.1','issues':_bcf_issues(130)})
+    assert result['format']=='BCF-2.1' and result['issue_count']==130
+    assert [f['name'] for f in result['files']]==[f'compatibiliza-study-a-{i}-de-3.bcf' for i in (1,2,3)]
+    guids=set()
+    for file,expected in zip(result['files'],(60,60,10)):
+        parts=_check_with_official_schemas(base64.b64decode(file['base64']),'2.1')
+        assert b'VersionId="2.1"' in parts['bcf.version'] and 'extensions.xml' not in parts
+        topics=[ET.fromstring(v) for k,v in parts.items() if k.endswith('/markup.bcf')]
+        assert len(topics)==expected
+        for root in topics:
+            topic=root.find('Topic')
+            guids.add(topic.get('Guid'))
+            assert topic.get('TopicStatus') and 0<len(topic.findtext('Title'))<=100 and len(topic.findtext('Description'))<=1000
+            view=root.findtext('Viewpoints/Viewpoint')
+            selected=[c.get('IfcGuid') for c in ET.fromstring(parts[f"{topic.get('Guid')}/{view}"]).iter('Component')]
+            assert len(selected)==2
+    assert len(guids)==130
+
+def test_bcf_3_brings_the_mandatory_extensions(tmp_path):
+    import base64
+    result=P2Service(tmp_path).execute('bcf',{'projectId':'study-a','author':'Equipe BIM','issues':_bcf_issues(2)})
+    parts=_check_with_official_schemas(base64.b64decode(result['base64']),'3.0')
+    assert b'InReview' in parts['extensions.xml'] and 'Coordenação'.encode() in parts['extensions.xml']
+    with pytest.raises(ValueError,match='2.1 ou 3.0'):P2Service(tmp_path).execute('bcf',{'projectId':'study-a','author':'x','version':'2.0','issues':_bcf_issues(1)})
