@@ -7,6 +7,7 @@ const { createCbimApplication } = require('./cbimApplication.cjs');
 const { p2Request } = require('./p2Bridge.cjs');
 const { hydraulicsRequest, stopHydraulics } = require('./hydraulicsBridge.cjs');
 const { frameRequest } = require('./frameBridge.cjs');
+const { concreteRequest } = require('./concreteBridge.cjs');
 const { createJobQueue } = require('./cbimJobQueue.cjs');
 const cbimConversionQueue = createJobQueue((context,signal) => convertDwg({...context,signal}));
 const cbimApplication = createCbimApplication({
@@ -273,6 +274,7 @@ function runEngineeringMath(request) {
   });
 }
 ipcMain.handle('math:calculate',(_event,request)=>runEngineeringMath(request));
+ipcMain.handle('math:concrete',(_event,cases)=>concreteRequest(cases,{appSourceDir:path.join(__dirname,'..'),resourcesDir:process.resourcesPath}));
 
 app.whenReady().then(async () => {
   const window = new BrowserWindow({ width: 1440, height: 900, webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true } });

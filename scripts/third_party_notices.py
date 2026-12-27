@@ -21,6 +21,8 @@ FORBIDDEN = re.compile(r'\bA?GPL|GNU (Affero )?General Public', re.I)
 # Avaliados: a exceção do PyInstaller libera programas de qualquer licença; do pacote de hooks,
 # só os de execução entram no programa, e esses são Apache-2.0.
 REVIEWED = {'pyinstaller', 'pyinstaller-hooks-contrib'}
+# Sem licença nos metadados, mas com o texto dela no pacote, que foi lido.
+READ = {'structuralcodes': 'Apache-2.0'}
 OWN = {'compatibilizabim-core', 'cbim-sdk'}
 STATIC = [
     ('ACadSharp', '3.8.0', 'MIT', 'https://github.com/DomCR/ACadSharp', ['ACadSharp-LICENSE.txt'], 'Lê o DWG.'),
@@ -58,6 +60,10 @@ def python_packages() -> dict[str, metadata.Distribution]:
         waiting += [Requirement(r) for r in dist.requires or []]
     # O IfcTester entra sem as dependências que declara.
     found['ifctester'] = metadata.distribution('ifctester')
+    # O structuralcodes também, para o MeshPy (Triangle e TetGen) não entrar no programa.
+    found['structuralcodes'] = metadata.distribution('structuralcodes')
+    if 'meshpy' in found:
+        raise SystemExit('O MeshPy entrou na lista de dependências. Ele traz código AGPL e código que proíbe uso comercial.')
     return found
 
 
@@ -67,7 +73,7 @@ def python_license(dist: metadata.Distribution) -> str:
         return meta['License-Expression']
     classifiers = [c.split(' :: ')[-1] for c in meta.get_all('Classifier') or [] if c.startswith('License ::') and c.count('::') > 1]
     text = (meta.get('License') or '').strip().splitlines()
-    return ' e '.join(classifiers) or (text[0] if text else 'não declarada')
+    return ' e '.join(classifiers) or (text[0] if text else READ.get(key(meta['Name']), 'não declarada'))
 
 
 def python_texts(dist: metadata.Distribution) -> list[tuple[str, str]]:
