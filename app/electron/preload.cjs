@@ -29,6 +29,7 @@ if (trustedApp) {
       clashBase64: (files, options) => ipcRenderer.invoke('bim:clash-base64', files, options),
       convertDwgBase64: (file) => ipcRenderer.invoke('bim:convert-dwg-base64', file),
       hydraulics: (request) => ipcRenderer.invoke('bim:hydraulics', request),
+      frame: (request) => ipcRenderer.invoke('bim:frame', request),
       openStudio: (workspacePath) => ipcRenderer.invoke('cbim:open-studio', workspacePath),
       listWorkspaces: () => ipcRenderer.invoke('cbim:list-workspaces'),
       jobs: () => ipcRenderer.invoke('cbim:conversion-jobs'),

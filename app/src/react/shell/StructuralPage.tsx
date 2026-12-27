@@ -9,6 +9,7 @@ import {validarModeloEstrutural} from '../../../../src/domain/structuralModel.js
 import {analisarModeloEstruturalPlano,analisarModeloEstruturalEspacial} from '../../../../src/analysis/structuralModelAdapter.js';
 import {criarManifestoEstruturalViewer} from '../../../../src/bim/structuralViewerAdapter.js';
 import {gerarViewerFederadoHtml} from '../../../../src/bim/viewer.js';
+import {FramePanel} from './FramePanel';
 
 const num=(d:FormData,k:string)=>Number(d.get(k)||0);
 const str=(d:FormData,k:string)=>String(d.get(k)||'');
@@ -30,7 +31,7 @@ function Projection({model}:{model:any}){
     {positions.map((p:any)=>{const at=point(p);return <g key={p.id}><circle cx={at.x} cy={at.y} r="5" fill="#dc7d30"/><text x={at.x+8} y={at.y-8} fontSize="12" fill="#173451">{p.name}</text></g>;})}
   </svg>;
 }
-export function StructuralPage({db,obraId,onChange}:{db:any;obraId:string|null;onChange:()=>void}){
+function WorkModel({db,obraId,onChange}:{db:any;obraId:string|null;onChange:()=>void}){
   const [selected,setSelected]=React.useState('');
   const [action,setAction]=React.useState<'modelo'|'pavimento'|'no'|'elemento'|'carga'|''>('');
   const [analysis,setAnalysis]=React.useState<any>(null);
@@ -101,4 +102,11 @@ export function StructuralPage({db,obraId,onChange}:{db:any;obraId:string|null;o
       {analysis&&<div className="cbim-react-panel"><h2>Análise estrutural {analysis.mode.toUpperCase()} — {analysis.result.loadCase}</h2><p>{analysis.result.appliedLoads.length} carga(s) de barra consideradas neste caso. As cargas nodais legadas pertencem ao caso permanente. Resultados linear-elásticos preliminares; combinações ELU/ELS e verificações normativas exigem avaliação do responsável técnico.</p><pre>{JSON.stringify(analysis.result,null,2)}</pre><button onClick={()=>download(JSON.stringify(analysis.result,null,2),'analise-estrutural-'+analysis.mode+'.json','application/json')}>Exportar relatório JSON</button></div>}
     </>}
   </section>;
+}
+export function StructuralPage(props:{db:any;obraId:string|null;onChange:()=>void}){
+  const [tab,setTab]=React.useState<'obra'|'ifc'>('obra');
+  return <><div className="cbim-react-toolbar" role="group" aria-label="Origem do modelo estrutural">
+    <button type="button" aria-pressed={tab==='obra'} onClick={()=>setTab('obra')}>Modelo da obra</button>
+    <button type="button" aria-pressed={tab==='ifc'} onClick={()=>setTab('ifc')}>Pórtico a partir do IFC</button></div>
+    {tab==='obra'?<WorkModel {...props}/>:<FramePanel/>}</>;
 }

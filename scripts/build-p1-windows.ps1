@@ -59,7 +59,7 @@ try {
     '--hidden-import', 'trimesh', '--hidden-import', 'networkx',
     '--collect-all', 'ifcopenshell', '--collect-all', 'shapely', '--collect-all', 'rapidfuzz',
     '--collect-all', 'ifctester', '--collect-all', 'xmlschema', '--collect-all', 'elementpath', '--collect-data', 'compatibilizabim_core',
-    '--collect-all', 'wntr', '--collect-all', 'typst',
+    '--collect-all', 'wntr', '--collect-all', 'typst', '--collect-submodules', 'Pynite', '--copy-metadata', 'PyNiteFEA',
     '--collect-all', 'ezdxf', '--collect-all', 'cryptography',
     '--collect-all', 'pydantic', '--collect-all', 'sympy', '--collect-all', 'mpmath', $script
   )
@@ -73,6 +73,8 @@ try {
   $calc = (& $runtimeExe hydraulics --self-test) | Select-Object -Last 1 | ConvertFrom-Json
   Assert-Exit 'Cálculo de água e memória em PDF no runtime'
   if ($calc.pdf_bytes -lt 1000 -or $calc.check_difference_mca -gt 0.05) { throw 'O cálculo de água não fechou no runtime' }
+  & $runtimeExe frame --self-test
+  Assert-Exit 'Pórtico de teste no runtime'
   if ($calc.commit -ne $commit) { throw 'A memória não mostra o commit desta montagem' }
 
   if ($IssuerPublicKeyPath) {

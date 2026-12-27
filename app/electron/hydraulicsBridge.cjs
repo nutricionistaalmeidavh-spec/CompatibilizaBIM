@@ -66,4 +66,4 @@ async function hydraulicsRequest(input,{documentsDir,appSourceDir,resourcesDir,o
   }finally{fs.rmSync(folder,{recursive:true,force:true});}
 }
 function stopHydraulics(){for(const control of running)control.stop();}
-module.exports={validateHydraulicsRequest,hydraulicsRequest,stopHydraulics};
+module.exports={runEngine,validateHydraulicsRequest,hydraulicsRequest,stopHydraulics};
