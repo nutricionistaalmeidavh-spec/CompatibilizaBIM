@@ -6,6 +6,7 @@ import { MathWorkbench } from './MathWorkbench';
 import { EngineeringAlternativesPanel } from './EngineeringAlternativesPanel';
 import { BimStudyLink, BimStudiesHistory } from './BimStudyLink';
 import { CALCULADORAS, CALCULATOR_GROUPS } from '../../calculatorCatalog.js';
+import { conferirFaixas, faixaDe } from '../../../../src/calculators/limits.js';
 import { validarCalculoIndependente } from '../../../../src/validation/independentOracle.js';
 import { salvarCalculo, listarProjetosBim, buscarProjetoBim } from '../../../../storage/sqliteStore.js';
 import { gerarPdfRelatorio } from '../../pdfTemplates.js';
@@ -49,6 +50,7 @@ export function CalculatorsPage({db, obraId, studyId, onSelectStudy, onSaved}:{d
         {nome:'Fundações',valor:values.fundacoesValor,inicio:values.fundacoesInicio,fim:values.fundacoesFim},
         {nome:'Estrutura',valor:values.estruturaValor,inicio:values.estruturaInicio,fim:values.estruturaFim}
       ]} : values;
+      conferirFaixas(calculator,inputs,Object.fromEntries(entry.fields.map(([key,label])=>[key,label])));
       const output=entry.fn(inputs);
       const validation=validarCalculoIndependente(calculator,inputs,output);
       setResult({output,inputs,validation});setAlternatives([]);
@@ -103,9 +105,9 @@ export function CalculatorsPage({db, obraId, studyId, onSelectStudy, onSaved}:{d
       <div className="cbim-react-card-grid">{group.ids.map((id:string)=><button className={calculator===id?'selected':''} key={id} onClick={()=>select(id)}>{catalog[id]?.label}</button>)}</div>
     </details>)}</div>
     {!visibleGroups.length&&<p role="status" className="cbim-p5-empty">Nenhuma calculadora corresponde à pesquisa. Limpe o campo para ver o catálogo completo.</p>}
-    {entry && <form onSubmit={execute} className="cbim-react-panel"><h2>{entry.label}</h2><div className="cbim-react-form-grid">{entry.fields.map(([key,label])=><label key={key}>{label}<input type="number" step="any" required value={values[key]??''} onChange={e=>{setValues(current=>({...current,[key]:Number(e.target.value)}));setResult(null);setAlternatives([]);}}/></label>)}</div>
+    {entry && <form onSubmit={execute} className="cbim-react-panel"><h2>{entry.label}</h2><div className="cbim-react-form-grid">{entry.fields.map(([key,label])=><label key={key}>{label}<input type="number" step="any" required value={values[key]??''} onChange={e=>{setValues(current=>({...current,[key]:Number(e.target.value)}));setResult(null);setAlternatives([]);}}/>{faixaDe(calculator,key)&&<small className="studio-muted">de {faixaDe(calculator,key)!.min.toLocaleString('pt-BR')} a {faixaDe(calculator,key)!.max.toLocaleString('pt-BR')}</small>}</label>)}</div>
       <button type="submit">Calcular e validar</button></form>}
-    {error&&<p role="status">{error}</p>}
+    {error&&<p role={result?'status':'alert'}>{error}</p>}
     {result&&<section className="cbim-react-panel" aria-label="Resultado de cálculo">
       <h2>{result.validation.ok?'Verificação matemática parcial aprovada':'Resultado bloqueado: divergência matemática'}</h2>
       {!result.validation.ok&&<p role="alert">{(result.validation.errors||[]).join('; ')}</p>}

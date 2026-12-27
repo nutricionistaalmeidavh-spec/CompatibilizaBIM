@@ -1,3 +1,4 @@
+import { conferirFaixas } from './limits.js';
 const DEFAULT_INPUTS = Object.freeze({
   vaoM: 5,
   cargaPermanenteKNM: 12,
@@ -75,6 +76,7 @@ function status(ok, success, failure) {
 export function calcularVigaBiapoiada(values = {}) {
   const input = { ...DEFAULT_INPUTS, ...values };
   validate(input);
+  conferirFaixas('vigaBiapoiada', input);
 
   const {
     vaoM: L,

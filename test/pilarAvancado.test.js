@@ -10,7 +10,7 @@ test('calcula segunda ordem e interação N-M do pilar avançado', () => {
 });
 
 test('sinaliza instabilidade quando N supera Euler', () => {
-  const resultado = calcularPilarAvancado({ cargaKN: 1e9, momentoKNM: 1, larguraCM: 20, alturaCM: 20, comprimentoFlambagemM: 10 });
+  const resultado = calcularPilarAvancado({ cargaKN: 1000, momentoKNM: 1, larguraCM: 20, alturaCM: 20, comprimentoFlambagemM: 10 });
   assert.equal(resultado.verificacoes.estabilidade, 'INSTÁVEL — N ≥ Ncr');
   assert.equal(resultado.resultados.momentoSegundaOrdemKNM, null);
 });

@@ -46,6 +46,12 @@ ipcMain.on('engineering-db:save-sync', (event, base64) => {
   catch (error) { event.returnValue = { ok: false, error: String(error.message || error) }; }
 });
 ipcMain.handle('engineering-db:path', () => databasePath());
+ipcMain.handle('app:third-party-notices', async () => {
+  const file = path.join(process.resourcesPath || '', 'licencas', 'AVISOS-DE-TERCEIROS.txt');
+  if (!fs.existsSync(file)) throw Error('Os avisos de licença vêm com o programa instalado.');
+  const problem = await shell.openPath(file);
+  if (problem) throw Error('Não consegui abrir ' + file);
+});
 
 ipcMain.handle('engineering-backup:save',async()=>{
  const choice=await dialog.showSaveDialog({title:'Exportar obra completa (SQLite + arquivos BIM/IFC/DWG)',defaultPath:path.join(app.getPath('documents'),'CompatibilizaBIM-completo-'+new Date().toISOString().slice(0,10)+'.cbim.gz'),filters:[{name:'Backup completo CompatibilizaBIM',extensions:['gz']}]});

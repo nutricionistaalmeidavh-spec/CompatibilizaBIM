@@ -1,7 +1,9 @@
+import { conferirFaixas } from './limits.js';
 export function calcularVigaFlexao(values = {}) {
   const i = { momentoKNM: 80, larguraCM: 20, alturaCM: 50, cobrimentoCM: 4, fckMPa: 30, fykMPa: 500, ...values };
   const erros = Object.entries(i).filter(([, v]) => !Number.isFinite(v) || v <= 0).map(([k]) => `${k} deve ser maior que zero`);
   if (erros.length) throw new Error(`Entradas inválidas: ${erros.join('; ')}`);
+  conferirFaixas('vigaFlexao', i);
   const d = i.alturaCM - i.cobrimentoCM;
   const fcd = (i.fckMPa / 10) / 1.4;
   const fyd = (i.fykMPa / 10) / 1.15;
