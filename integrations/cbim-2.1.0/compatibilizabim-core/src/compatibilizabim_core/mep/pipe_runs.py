@@ -11,10 +11,12 @@ import math
 from shapely.geometry import LineString, Point, box
 from shapely.strtree import STRtree
 
-from ..cad.model import CadDocument, CadInsert, CadLine, recognition_layer
+from ..cad.model import CadDocument, CadInsert, CadLine, CadPoint, recognition_layer
 from ..geometry.footprint import BlockFootprints
+from ..geometry.normalize import joint_text
 from .common import fitting_type_from_label
 from .semantics import classify_layer_role, classify_mep_entity, is_box_block
+from .text_intelligence import TextEvidenceIndex
 
 MAX_CROSSING_GAP_M = 1.0
 # Vão curto e alinhado é traço do desenho mesmo sem nada passando no meio.
@@ -125,6 +127,10 @@ def bridge_drawn_gaps(document: CadDocument) -> CadDocument:
         points = sorted((p for e in group for p in (e.start, e.end)), key=lambda p: p.x * ux + p.y * uy)
         ids = sorted({i for e in group for i in str(e.metadata.get('merged_entity_ids') or e.id).split(',')})
         metadata = {key: value for e in group for key, value in e.metadata.items()}
+        # Cada emenda continua anotada, porque a bitola pode mudar nela.
+        known = [tuple(map(float, q.split())) for e in group for q in str(e.metadata.get('joint_points') or '').split(';') if q]
+        known += [((a.x + b.x) / 2, (a.y + b.y) / 2) for a, b in zip(points[1:-1:2], points[2:-1:2])]
+        metadata['joint_points'] = joint_text(CadPoint(x=x, y=y) for x, y in known)
         merged.append(CadLine(id=min(ids), layer=group[0].layer, start=points[0], end=points[-1], metadata={
             **metadata, 'merged': True, 'merged_entity_count': len(ids), 'merged_entity_ids': ','.join(ids),
             'bridged_gap_count': len(gaps[root]), 'bridged_gap_m': round(sum(gaps[root]), 4)}))
@@ -132,3 +138,71 @@ def bridge_drawn_gaps(document: CadDocument) -> CadDocument:
     entities = sorted([e for e in document.entities if e.id not in replaced] + merged, key=lambda e: (e.layer, e.kind, e.id))
     return document.model_copy(update={'entities': entities, 'metadata': {
         **document.metadata, 'bridged_pipe_gap_count': sum(len(v) for v in gaps.values())}})
+
+
+# Texto a esta distância do tubo pode ser a bitola dele.
+MAX_TEXT_DISTANCE_M = .60
+BRANCH_REACH_M = .25
+
+
+def split_at_diameter_changes(document: CadDocument) -> CadDocument:
+    """Parte o tubo reto onde o desenho escreve outra bitola do outro lado de uma emenda, de um tê ou de uma redução.
+
+    Quem desenha segue a mesma linha reta quando a rede afina. Sem partir, o trecho todo ficaria com a bitola
+    do texto mais perto. Sem um ponto de mudança entre os dois textos, a linha fica inteira.
+    """
+    lines = []
+    for entity in document.entities:
+        if isinstance(entity, CadLine) and _unit(entity):
+            semantic = classify_mep_entity(entity)
+            if semantic and semantic.target == 'pipe':
+                lines.append(entity)
+    index = TextEvidenceIndex(document, radius_m=MAX_TEXT_DISTANCE_M)
+    texts = [(point, facts.diameter_mm) for point, facts in zip(index._points, index._facts) if facts.diameter_mm is not None]
+    if not lines or len(texts) < 2:
+        return document
+    shapes = [LineString([(e.start.x, e.start.y), (e.end.x, e.end.y)]) for e in lines]
+    tree = STRtree(shapes)
+    written: dict[int, list[tuple[float, float]]] = {}
+    for point, diameter in texts:
+        near = sorted((shapes[int(i)].distance(point), int(i)) for i in tree.query(point.buffer(MAX_TEXT_DISTANCE_M)))
+        # Texto que serve a dois tubos não prova mudança em nenhum deles.
+        if near and near[0][0] <= MAX_TEXT_DISTANCE_M and (len(near) == 1 or near[1][0] > 1.3 * near[0][0] + .05):
+            written.setdefault(near[0][1], []).append((shapes[near[0][1]].project(point), diameter))
+    changing = {i: sorted(rows) for i, rows in written.items() if len({d for _, d in rows}) > 1}
+    if not changing:
+        return document
+    ends = [(i, Point(p.x, p.y)) for i, line in enumerate(lines) for p in (line.start, line.end)]
+    end_tree = STRtree([p for _, p in ends])
+    reducers = [Point(e.position.x, e.position.y) for e in document.entities if isinstance(e, CadInsert)
+                and fitting_type_from_label(f'{e.layer} {e.block_name}')[0] in {'reducer', 'tee', 'cross'}]
+    reducer_tree = STRtree(reducers)
+    pieces: dict[str, list[CadLine]] = {}
+    for i, rows in changing.items():
+        line, shape = lines[i], shapes[i]
+        area = shape.buffer(BRANCH_REACH_M, cap_style='flat')
+        places = [shape.project(Point(*map(float, q.split()))) for q in str(line.metadata.get('joint_points') or '').split(';') if q]
+        places += [shape.project(ends[int(j)][1]) for j in end_tree.query(area, predicate='intersects') if ends[int(j)][0] != i]
+        places += [shape.project(reducers[int(j)]) for j in reducer_tree.query(area, predicate='intersects')]
+        cuts = []
+        for (at, diameter), (following, other) in zip(rows, rows[1:]):
+            between = [p for p in places if at < p < following and .05 < p < shape.length - .05]
+            if diameter != other and between:
+                middle = (at + following) / 2
+                cuts.append(min(between, key=lambda p: abs(p - middle)))
+        if not cuts:
+            continue
+        points = [line.start]
+        for cut in sorted(set(cuts)):
+            t = cut / shape.length
+            points.append(CadPoint(x=line.start.x + t * (line.end.x - line.start.x), y=line.start.y + t * (line.end.y - line.start.y),
+                                   z=line.start.z + t * (line.end.z - line.start.z)))
+        points.append(line.end)
+        pieces[line.id] = [line.model_copy(update={'id': line.id if n == 0 else f'{line.id}:{n + 1}', 'start': a, 'end': b,
+                                                   'metadata': {**line.metadata, 'split_at_diameter_change': True}})
+                           for n, (a, b) in enumerate(zip(points, points[1:]))]
+    if not pieces:
+        return document
+    entities = [q for e in document.entities for q in pieces.get(e.id, [e])]
+    return document.model_copy(update={'entities': entities, 'metadata': {
+        **document.metadata, 'diameter_change_count': sum(len(v) - 1 for v in pieces.values())}})

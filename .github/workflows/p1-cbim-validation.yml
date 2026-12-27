@@ -207,12 +207,20 @@ jobs:
           npm ci --prefix app
           npm install --no-save --prefix app playwright@1.56.0
           ./app/node_modules/.bin/playwright install --with-deps chromium
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Motor de cálculo para o teste de tela
+        run: |
+          python -m pip install -e ./integrations/cbim-2.1.0/cbim-sdk/python
+          python -m pip install -e './integrations/cbim-2.1.0/compatibilizabim-core[dev]'
       - name: Run local-first React browser smoke QA
         run: |
           npm run build --prefix app
           npm run preview --prefix app -- --host 127.0.0.1 --port 5173 > /tmp/cbim-vite.log 2>&1 &
           node scripts/qa/reactBrowserSmoke.cjs || { cat /tmp/cbim-vite.log; exit 1; }
           node scripts/qa/scaleConfirmationSmoke.cjs
+          node scripts/qa/hydraulicsSmoke.cjs
       - name: Save React regression screenshots
         uses: actions/upload-artifact@v4
         if: always()

@@ -115,6 +115,10 @@ def _line_bucket(line: CadLine, tol: GeometryTolerance):
     return (line.layer,dir_key,support_key),u
 
 
+def joint_text(points) -> str:
+    return ';'.join(f'{p.x:.4f} {p.y:.4f}' for p in points)
+
+
 def merge_collinear_lines(entities: list[CadEntity], *, tolerance: GeometryTolerance = GeometryTolerance()) -> list[CadEntity]:
     """Merge touching/overlapping collinear lines in roughly O(n log n).
 
@@ -142,9 +146,11 @@ def merge_collinear_lines(entities: list[CadEntity], *, tolerance: GeometryToler
         intervals.sort(key=lambda item:(item[0],item[1],item[4].id))
         cur_a,cur_b,cur_start,cur_end,cur_line=intervals[0]
         merged_ids=[cur_line.id]
-        merged_meta=dict(cur_line.metadata)
+        merged_meta=dict(cur_line.metadata);joints=[]
         for a,b,start,end,line in intervals[1:]:
             if a <= cur_b + tolerance.distance:
+                if b > cur_b and a >= cur_b - tolerance.distance:
+                    joints.append(cur_end)  # Emenda do desenho: a bitola pode mudar aqui.
                 if b > cur_b:
                     cur_b,cur_end=b,end
                 merged_ids.append(line.id); merged_meta.update(line.metadata)
@@ -152,12 +158,14 @@ def merge_collinear_lines(entities: list[CadEntity], *, tolerance: GeometryToler
                 meta=dict(merged_meta)
                 if len(merged_ids)>1:
                     meta.update({'merged':True,'merged_entity_count':len(merged_ids),'merged_entity_ids':','.join(sorted(merged_ids))})
+                if joints: meta['joint_points']=joint_text(joints)
                 out.append(CadLine(id=min(merged_ids),layer=cur_line.layer,start=cur_start,end=cur_end,metadata=meta))
                 cur_a,cur_b,cur_start,cur_end,cur_line=a,b,start,end,line
-                merged_ids=[line.id]; merged_meta=dict(line.metadata)
+                merged_ids=[line.id]; merged_meta=dict(line.metadata); joints=[]
         meta=dict(merged_meta)
         if len(merged_ids)>1:
             meta.update({'merged':True,'merged_entity_count':len(merged_ids),'merged_entity_ids':','.join(sorted(merged_ids))})
+        if joints: meta['joint_points']=joint_text(joints)
         out.append(CadLine(id=min(merged_ids),layer=cur_line.layer,start=cur_start,end=cur_end,metadata=meta))
     return [*out,*degenerate,*others]
 

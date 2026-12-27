@@ -16,17 +16,23 @@ dependencies = [
   "cryptography>=45,<47",
   # Leitor de XML do IfcTester. Ele mesmo entra com --no-deps: a lista dele traz o bcf-client, publicado como GPL.
   "xmlschema>=3,<5",
-  "ifcopenshell>=0.8.3,<0.9"
+  "ifcopenshell>=0.8.3,<0.9",
+  "networkx>=3,<4",
+  # Água: o WNTR (BSD) traz o EPANET. O six falta na lista dele.
+  "wntr>=1.5,<1.6",
+  "six>=1.16,<2",
+  # Memória em PDF: Typst, Apache-2.0.
+  "typst>=0.15,<0.16"
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8"]
+dev = ["pytest>=8", "pypdf>=5"]
 # O IfcOpenShell é o único gravador de IFC e virou dependência obrigatória.
 # O extra continua aceito para não quebrar instalações com "[ifc]".
 ifc = []
 
 [tool.setuptools.package-data]
-compatibilizabim_core = ["ifc/*.ids"]
+compatibilizabim_core = ["ifc/*.ids", "memory/*.typ", "_build.json"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src", "../cbim-sdk/python/src"]

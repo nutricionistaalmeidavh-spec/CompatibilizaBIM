@@ -6,6 +6,7 @@ import {checkImportFile,readCbimElements,sha256Identity} from './importContract.
 import { LinkedBimPanel } from './LinkedBimPanel';
 import { BimCoordinationPanel } from './BimCoordinationPanel';
 import { Bim4D5DPanel } from './Bim4D5DPanel';
+import { HydraulicsPanel } from './HydraulicsPanel';
 import { ReviewTraceabilityPanel } from './ReviewTraceabilityPanel';
 import { BimMeasurementReconciliationPanel } from './BimMeasurementReconciliationPanel';
 import {listarProjetosBim,buscarProjetoBim,vincularProjetoBimObra,criarProjetoBimPersistido,salvarModeloBimProjeto,salvarAnaliseBimProjeto,atualizarConflitoBimProjeto} from '../../../../storage/sqliteStore.js';
@@ -22,7 +23,7 @@ const download=(name:string,text:string,type:string)=>{const url=URL.createObjec
 type Props={db:any;obraId:string|null;version:number;onChange:()=>void;studyId?:string;onSelectStudy?:(id:string)=>void;target?:any;onNavigate?:(route:string,target?:any)=>void};
 export function BimPage({db,obraId,version,onChange,studyId='',onSelectStudy,target,onNavigate}:Props) {
   const [creating,setCreating]=React.useState(false);
-  const [step,setStep]=React.useState<'Estudo'|'Coordenação'|'4D/5D'|'Revisão CBIM'|'Legado da obra'>('Estudo');
+  const [step,setStep]=React.useState<'Estudo'|'Coordenação'|'4D/5D'|'Revisão CBIM'|'Água e esgoto'|'Legado da obra'>('Estudo');
   const [left,setLeft]=React.useState('');
   const [right,setRight]=React.useState('');
   const [filter,setFilter]=React.useState('todos');
@@ -131,7 +132,7 @@ export function BimPage({db,obraId,version,onChange,studyId='',onSelectStudy,tar
     {creating&&<form className="cbim-react-panel cbim-react-form-grid" onSubmit={create}><label>Nome<input name="name" required/></label><label>Descrição<input name="description"/></label>{obraId&&<label><input type="checkbox" name="linked"/> Vincular à obra atual</label>}<button type="submit">Criar estudo</button></form>}
     {project&&<p className="studio-muted">Contexto: {project.obra_id?'Estudo vinculado à obra '+(project.obra_id===obraId?'atual.':'de origem '+project.obra_id+'.'):'Estudo BIM independente.'} {project.obra_id&&obraId&&project.obra_id!==obraId?'A obra selecionada no cabeçalho não altera o conteúdo deste estudo.':''}</p>}
     {project&&!project.obra_id&&obraId&&<div className="cbim-react-panel"><p>Este estudo é independente. Para conferir medições de serviço da obra, vincule-o explicitamente ao cadastro operacional. Modelos e revisões existentes não serão alterados.</p><button type="button" onClick={()=>{try{vincularProjetoBimObra(db,project.id,obraId);setMessage('Estudo vinculado à obra. Medições operacionais disponíveis para conferência.');setError('');onChange();}catch(e:any){setError(e.message||String(e));}}}>Vincular estudo à obra atual</button></div>}
-    <nav className="cbim-p1-steps" aria-label="Etapas do estudo BIM">{(['Estudo','Coordenação','4D/5D','Revisão CBIM','Legado da obra'] as const).map(item=><button key={item} type="button" className={step===item?'selected':''} aria-pressed={step===item} onClick={()=>setStep(item)}>{item}</button>)}</nav>
+    <nav className="cbim-p1-steps" aria-label="Etapas do estudo BIM">{(['Estudo','Coordenação','4D/5D','Revisão CBIM','Água e esgoto','Legado da obra'] as const).map(item=><button key={item} type="button" className={step===item?'selected':''} aria-pressed={step===item} onClick={()=>setStep(item)}>{item}</button>)}</nav>
     {project&&step==='Estudo'&&<div className="cbim-react-panel"><h2>{project.nome} · {models.length} modelos</h2>
       <div className="cbim-react-form-grid"><label>Disciplina<select value={discipline} onChange={e=>setDiscipline(e.target.value)}><option value="hydraulic">Hidráulica</option><option value="structure">Estrutura</option><option value="architecture">Arquitetura</option><option value="fire">Incêndio</option></select></label>
         <label>Importar IFC / CBIM JSON<input disabled={busy} type="file" accept=".ifc,.json,.cbim.json" onChange={e=>{void importFile(e.target.files?.[0]||null);e.target.value='';}}/></label>
@@ -162,6 +163,7 @@ export function BimPage({db,obraId,version,onChange,studyId='',onSelectStudy,tar
     {project&&step==='4D/5D'&&<><Bim4D5DPanel key={project.id} project={project}/><BimMeasurementReconciliationPanel key={project.id} db={db} project={project} onChange={onChange} target={target} onNavigate={onNavigate}/><BimStudiesHistory key={project.id+'-memorias'} db={db} project={project} onSaved={onChange}/></>}
     {!project&&['Coordenação','4D/5D'].includes(step)&&<div className="cbim-react-panel">Selecione um estudo para acessar suas análises e quantitativos.</div>}
     {step==='Revisão CBIM'&&<ReviewTraceabilityPanel db={db} project={project} workspaces={workspaces} busy={busy} onReview={review} onRefresh={()=>{void runtime()?.listWorkspaces?.().then(setWorkspaces).catch(()=>setWorkspaces([]));}} onChange={onChange}/>}
+    {step==='Água e esgoto'&&<HydraulicsPanel workspaces={workspaces}/>}
     {step==='Legado da obra'&&<><p className="studio-muted">Modelos e conflitos gravados diretamente na obra, mantidos no SQLite original. Não são somados às análises dos estudos BIM e não serão migrados automaticamente.</p><LinkedBimPanel db={db} obraId={obraId} onChange={onChange}/></>}
     {(message||progress)&&<p role="status">{progress||message}</p>}
     {error&&<p role="alert" className="cbim-react-error">{error} Os arquivos existentes foram preservados; corrija a fonte ou consulte o log local antes de tentar novamente.</p>}
