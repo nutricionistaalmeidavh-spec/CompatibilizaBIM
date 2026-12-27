@@ -162,6 +162,10 @@ jobs:
         shell: pwsh
         run: |
           .\scripts\f0-smoke-real-dwg.ps1 -SamplesDir (Join-Path (Get-Location) '.f0-real-samples')
+      - name: Instalar, abrir e desinstalar sem Python, Node nem .NET no caminho
+        shell: pwsh
+        run: |
+          .\scripts\qa\install-windows.ps1
       - name: Create F0 artifact provenance and SHA256 manifest
         shell: pwsh
         run: |
@@ -180,6 +184,7 @@ jobs:
             .p1-build/f0-smoke/f0-windows-smoke-summary.json
             .p1-build/f0-smoke/release-manifest.json
             .p1-build/f0-smoke/p3-release-readiness.json
+            .p1-build/f0-smoke/janela-instalada.png
           if-no-files-found: warn
           retention-days: 7
       - name: Disponibilizar instalador apenas como artefato QA

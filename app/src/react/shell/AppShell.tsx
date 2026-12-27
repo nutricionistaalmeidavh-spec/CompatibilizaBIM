@@ -186,6 +186,7 @@ export function AppShell(){
         <button type="button" disabled={fullBackupBusy} onClick={()=>{void fullBackupAction('previewComplete');}}><span className="studio-nav-symbol" aria-hidden="true">↑</span>Restaurar projeto completo</button></>}
         <button type="button" onClick={downloadBackup}><span className="studio-nav-symbol" aria-hidden="true">⇩</span>Exportar apenas SQLite</button>
         <label className="studio-import-sqlite">Importar apenas SQLite<input aria-label="Selecionar arquivo de backup" type="file" accept=".json" onChange={e=>{void readBackup(e.target.files?.[0]||null);e.target.value='';}}/></label>
+        {(globalThis as any).engineeringStorage?.openThirdPartyNotices&&<button type="button" onClick={()=>{void (globalThis as any).engineeringStorage.openThirdPartyNotices().catch((e:any)=>setBackupError(String(e.message||e).replace(/^.*Error: /,'')));}}><span className="studio-nav-symbol" aria-hidden="true">§</span>Licenças de terceiros</button>}
       </div>
     </aside>
     <main className="studio-content">

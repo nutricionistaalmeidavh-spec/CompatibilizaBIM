@@ -53,7 +53,7 @@ try {
   $pyArgs = @(
     '--noconfirm', '--clean', '--onedir', '--console', '--name', 'cbim-runtime',
     '--distpath', $dist, '--workpath', (Join-Path $stage 'pyinstaller-work'),
-    '--specpath', $stage, '--paths', (Join-Path $root 'modules'),
+    '--specpath', $stage, '--additional-hooks-dir', (Join-Path $root 'scripts\pyinstaller-hooks'), '--paths', (Join-Path $root 'modules'),
     '--paths', (Join-Path $core 'src'), '--paths', (Join-Path $sdk 'src'),
     '--hidden-import', 'manifold3d', '--collect-data', 'trimesh',
     '--hidden-import', 'trimesh', '--hidden-import', 'networkx',
@@ -97,6 +97,9 @@ try {
       if (-not (Test-Path -LiteralPath $rootModules)) {
         New-Item -ItemType Junction -Path $rootModules -Target (Join-Path $root 'app\node_modules') | Out-Null
       }
+      # Para a montagem se entrar uma dependência GPL que ninguém avaliou.
+      python (Join-Path $root 'scripts\third_party_notices.py') --out (Join-Path $root 'runtime_min\licencas\AVISOS-DE-TERCEIROS.txt')
+      Assert-Exit 'avisos de licença de terceiros'
       npm run dist:p1:windows
       Assert-Exit 'electron-builder NSIS P1'
     } finally { Pop-Location }

@@ -15,6 +15,7 @@ if (trustedApp) {
     saveBytesSync: bytes => ipcRenderer.sendSync('engineering-db:save-sync',bytes),
     saveSync: (base64) => ipcRenderer.sendSync('engineering-db:save-sync', base64),
     path: () => ipcRenderer.invoke('engineering-db:path'),
+    openThirdPartyNotices: () => ipcRenderer.invoke('app:third-party-notices'),
     backup: {
       saveComplete: () => ipcRenderer.invoke('engineering-backup:save'),
       previewComplete: () => ipcRenderer.invoke('engineering-backup:preview'),

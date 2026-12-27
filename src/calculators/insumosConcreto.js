@@ -1,3 +1,4 @@
+import { conferirFaixas } from './limits.js';
 const DEFAULT_INPUTS = Object.freeze({
   volumeM3: 6,
   tracoAreia: 4.08,
@@ -42,6 +43,7 @@ function validate(input) {
 export function calcularInsumosConcreto(values = {}) {
   const input = { ...DEFAULT_INPUTS, ...values };
   validate(input);
+  conferirFaixas('insumosConcreto', input);
   const {
     volumeM3: volume,
     tracoAreia: areia,
