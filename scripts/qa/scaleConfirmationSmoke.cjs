@@ -23,7 +23,7 @@ const artifacts=path.join(__dirname,'../../test/react-qa-artifacts');
             references:[{entity_id:'c1',layer:'COTA',text:'5,00',drawing_units:200,suggested_real_m:5}]}};
           return {ifcName:'rede.ifc',ifcBase64:null,tooLarge:true,outputDir:'/tmp/x',report:{ifc_sanity_passed:true,ifcopenshell_valid:true,import_coverage:1,
             relevant_elements:20,human_reviewed_count:0,human_reviewed_rate:0,recognition_rate:.8,eligible_source_entities:25,pipe_length_m:100,
-            pipe_length_without_diameter_m:19.5,candidate_by_layer:{'H-AQ-TB':5},rejected_by_layer:{},pipes_without_diameter_by_layer:{'H-AF-TB':2}}};
+            pipe_length_without_diameter_m:19.5,candidate_by_layer:{'H-AQ-TB':5},rejected_by_layer:{},networks:[{system:'cold_water',name:'Água fria',pipe_length_m:80,main_length_m:80,pieces:1,breaks:[],break_count:0},{system:'sanitary',name:'Esgoto sanitário',pipe_length_m:100,main_length_m:94.6,pieces:2,break_count:1,breaks:[{x:12.5,y:3,reason:'gap',gap_m:.16,length_m:5.4,pipe_ids:['p']}]}],pipes_without_diameter_by_layer:{'H-AF-TB':2}}};
         }}};
     });
     await page.goto('http://127.0.0.1:5173/',{waitUntil:'domcontentloaded'});
@@ -47,6 +47,9 @@ const artifacts=path.join(__dirname,'../../test/react-qa-artifacts');
     await page.getByText('Conferidos por uma pessoa: 0 (0%)').waitFor();
     await page.getByText('Podem ser peças, mas faltou evidência para criar: 5').click();
     await page.getByText('H-AQ-TB: 5').waitFor();
+    await page.getByText('Água fria: uma rede só, com 80 m').waitFor();
+    await page.getByText('Esgoto sanitário: 1 trecho solto (5,4 m de 100 m)').click();
+    await page.getByText('x 12,5 · y 3: 5,4 m, vão no desenho de 16 cm').waitFor();
     assert.equal(await panel.count(),0);
     assert.deepEqual(await page.evaluate(()=>globalThis.qaRequests),[null,{drawingUnits:200,realM:5,confirmedBy:'Victor'}]);
     await page.screenshot({path:path.join(artifacts,'p0-resultado-da-conversao.png'),fullPage:true});

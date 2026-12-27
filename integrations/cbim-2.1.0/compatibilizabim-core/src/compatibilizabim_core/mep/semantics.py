@@ -29,6 +29,13 @@ EQUIPMENT_TOKENS = (
     'AQUECEDOR', 'HIDRANTE', 'SPRINKLER', 'SPRINK', 'RESERVATORIO', 'RESERVATÓRIO'
 )
 
+_BOX_NAME = re.compile(r'(?<![A-Z])(?:CX(?:[IPGSA][A-Z]*)?(?![A-Z])|CAIXAS?(?![A-Z])|GRELHAS?(?![A-Z])|POCOS?(?![A-Z])|PV(?:AP|ES?|P)?(?![A-Z]))')
+
+
+def is_box_block(name: str) -> bool:
+    """Caixa de inspeção, passagem, gordura ou sifonada, grelha e poço de visita."""
+    return bool(_BOX_NAME.search(_plain(name)))
+
 
 LayerRole = Literal['mep','architecture','annotation','context','unknown']
 

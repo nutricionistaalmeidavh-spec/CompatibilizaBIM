@@ -44,6 +44,8 @@ foreach($case in $cases) {
   }
   if ($report.failed_criteria -notcontains 'scale_unconfirmed') {throw "Relatório sem a reprovação de escala: $($case.name)"}
   if ($report.human_reviewed_count -ne 0) {throw "Peça marcada como conferida pelo programa: $($case.name)"}
+  if (-not $report.read_via_dxf) {throw "DWG lido sem a cópia em DXF (sem cotas e atributos): $($case.name)"}
+  if ($report.dimension_count -lt 1 -or $report.leader_count -lt 1) {throw "Cotas ou setas do DWG não chegaram ao motor: $($case.name)"}
   $ifcs=@(Get-ChildItem -LiteralPath $out -Filter '*.ifc' -File)
   if (-not $ifcs.Count) {throw "Arquivo IFC não encontrado: $($case.name)"}
   $header=(Get-Content -LiteralPath $ifcs[0].FullName -TotalCount 6) -join ' '

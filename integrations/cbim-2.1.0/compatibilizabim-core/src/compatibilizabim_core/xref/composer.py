@@ -45,17 +45,21 @@ class XrefComposer:
         if isinstance(raw,CadInsert): raw.block_name=f'{prefix}::{raw.block_name}'
         return raw
     def compose(self,root:XrefNode)->CadDocument:
-        entities=[];blocks={};layers=set();active=set();seen_names=set()
+        entities=[];dimensions=[];leaders=[];blocks={};layers=set();active=set();seen_names=set()
         def visit(node:XrefNode,parent_t:CadTransform,path:list[str]):
             oid=id(node)
             if oid in active:raise ValueError('XREF cycle detected: '+' -> '.join(path+[node.name]))
             active.add(oid);full=path+[node.name];prefix='/'.join(full);t=parent_t.combine(node.transform)
             for e in node.document.entities:
                 x=self._entity(e,t,prefix,len(full)-1);entities.append(x);layers.add(x.layer)
+            for d in node.document.dimensions:
+                dimensions.append(d.model_copy(update={'id':f'{prefix}::{d.id}','measured_m':d.measured_m*t.scale,'start':d.start and t.point(d.start),'end':d.end and t.point(d.end)}))
+            for l in node.document.leaders:
+                leaders.append(l.model_copy(update={'id':f'{prefix}::{l.id}','points':[t.point(p) for p in l.points]}))
             # Namespace block definitions so same block names from different xrefs cannot collide.
             for name,b in node.document.blocks.items():
                 key=f'{prefix}::{name}';blocks[key]=CadBlock(name=key,base_point=b.base_point.model_copy(deep=True),entities=[self._block_entity(e,prefix,len(full)-1) for e in b.entities])
             for child in node.children:visit(child,t,full)
             active.remove(oid);seen_names.add(prefix)
         visit(root,CadTransform(),[])
-        return CadDocument(source_id=f'xref:{root.name}',source_format='canonical',source_path=root.document.source_path,entities=entities,blocks=blocks,layers=sorted(layers),metadata={'xref_root':root.name,'xref_document_count':len(seen_names),'xref_composed':True})
+        return CadDocument(source_id=f'xref:{root.name}',source_format='canonical',source_path=root.document.source_path,entities=entities,blocks=blocks,layers=sorted(layers),dimensions=dimensions,leaders=leaders,metadata={**{k:v for k,v in root.document.metadata.items() if k in ('scale_to_m','unit_name','original_insunits')},'xref_root':root.name,'xref_document_count':len(seen_names),'xref_composed':True})

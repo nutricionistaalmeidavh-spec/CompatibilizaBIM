@@ -5,7 +5,8 @@ from itertools import product
 from pydantic import BaseModel,ConfigDict,Field
 from cbim_sdk import CBIMProject
 from cbim_sdk.models import Equipment,Fitting,Pipe,Point3D,Relation,SanitaryTerminal
-from shapely.geometry import LineString,Point
+from shapely.geometry import LineString,Point,Polygon
+from shapely.ops import nearest_points,unary_union
 from shapely.strtree import STRtree
 
 class ConnectivityModel(BaseModel): model_config=ConfigDict(extra='forbid')
@@ -13,8 +14,14 @@ class NetworkNode(ConnectivityModel):
     id:str; x:float; y:float; z:float; element_ids:list[str]=Field(default_factory=list)
 class NetworkEdge(ConnectivityModel):
     id:str; from_node_id:str; to_node_id:str; pipe_id:str; length:float
+class NetworkBreak(ConnectivityModel):
+    """Trecho solto: onde ele fica e a que distância está do tubo mais próximo do mesmo sistema."""
+    x:float; y:float; z:float=0.0; reason:str='gap'; gap_m:float|None=None; length_m:float=0.0; pipe_ids:list[str]=Field(default_factory=list); nearest_pipe_id:str|None=None
+class NetworkSummary(ConnectivityModel):
+    """Situação de um sistema para o relatório: uma rede só, ou onde ela quebra."""
+    system:str; name:str; pipe_length_m:float=0.0; main_length_m:float=0.0; pieces:int=0; breaks:list[NetworkBreak]=Field(default_factory=list); break_count:int=0
 class MEPNetwork(ConnectivityModel):
-    system_id:str|None=None; nodes:list[NetworkNode]=Field(default_factory=list); edges:list[NetworkEdge]=Field(default_factory=list); components:list[list[str]]=Field(default_factory=list); open_end_node_ids:list[str]=Field(default_factory=list)
+    system_id:str|None=None; breaks:list[NetworkBreak]=Field(default_factory=list); nodes:list[NetworkNode]=Field(default_factory=list); edges:list[NetworkEdge]=Field(default_factory=list); components:list[list[str]]=Field(default_factory=list); open_end_node_ids:list[str]=Field(default_factory=list)
 
 def _xyz(p): return (p.x,p.y,p.z)
 def _nearest_parameter(a:Point3D,b:Point3D,p:Point3D):
@@ -23,6 +30,41 @@ def _nearest_parameter(a:Point3D,b:Point3D,p:Point3D):
     t=max(0.0,min(1.0,sum((pv[i]-av[i])*v[i] for i in range(3))/den));q=tuple(av[i]+t*v[i] for i in range(3));return t,math.dist(q,pv)
 def _interpolate(a:Point3D,b:Point3D,t:float)->Point3D:
     return Point3D(x=a.x+(b.x-a.x)*t,y=a.y+(b.y-a.y)*t,z=a.z+(b.z-a.z)*t)
+
+def _box_bounds(box):
+    w=float(box.properties.get('footprint_x_m') or 0)/2;d=float(box.properties.get('footprint_y_m') or 0)/2
+    return box.position.x-w,box.position.y-d,box.position.x+w,box.position.y+d
+
+def _breaks(pipes:list[Pipe],nodes:list[NetworkNode],components:list[list[str]])->list[NetworkBreak]:
+    """Um item por trecho solto; o maior conjunto ligado é a rede principal."""
+    by_id={p.id:p for p in pipes};members={n.id:n.element_ids for n in nodes}
+    groups=[sorted({eid for nid in comp for eid in members[nid] if eid in by_id}) for comp in components]
+    groups=[g for g in groups if g]
+    if len(groups)<2:return []
+    length={i:sum(math.dist(_xyz(a),_xyz(b)) for pid in g for a,b in zip(by_id[pid].path,by_id[pid].path[1:])) for i,g in enumerate(groups)}
+    lines=[(i,pid,LineString([(q.x,q.y) for q in by_id[pid].path])) for i,g in enumerate(groups) for pid in g]
+    tree=STRtree([line for *_,line in lines]);main=max(length,key=lambda i:(length[i],-i));rows=[]
+    for i,g in enumerate(groups):
+        if i==main:continue
+        mine=[line for j,_,line in lines if j==i];shape=unary_union(mine);best=None;radius=.25
+        # Procura em círculos crescentes: quase sempre o vizinho está a poucos centímetros.
+        while best is None and radius<=64:
+            for k in tree.query(shape.buffer(radius)):
+                j,pid,line=lines[int(k)]
+                if j!=i and (gap:=shape.distance(line))<=radius and (best is None or gap<best[0]):best=(gap,pid,line)
+            radius*=4
+        if best:
+            here=nearest_points(shape,best[2])[0];x,y=here.x,here.y
+        else:x,y=mine[0].coords[0][:2]
+        z=min((q for pid in g for q in by_id[pid].path),key=lambda q:math.dist((q.x,q.y),(x,y))).z
+        reason='gap'
+        if best is None:reason='isolated'
+        elif best[0]<=.03:
+            corner=min((q for q in by_id[best[1]].path),key=lambda q:math.dist((q.x,q.y),(x,y)))
+            # Encostam na planta: ou as alturas não batem, ou um só passa por cima do outro.
+            reason='height' if math.dist((corner.x,corner.y),(x,y))<=.03 and abs(corner.z-z)>.03 else 'crossing'
+        rows.append(NetworkBreak(x=round(x,4),y=round(y,4),z=round(z,4),reason=reason,gap_m=round(best[0],4) if best else None,length_m=round(length[i],3),pipe_ids=g[:20],nearest_pipe_id=best[1] if best else None))
+    return sorted(rows,key=lambda b:-b.length_m)
 
 class _PointGrid:
     """Small 3D spatial hash used for node clustering and O(1)-ish nearest lookup."""
@@ -92,6 +134,14 @@ class MEPConnectivityEngine:
                 nodes[ia].element_ids=sorted(set(nodes[ia].element_ids)|{pid});nodes[ib].element_ids=sorted(set(nodes[ib].element_ids)|{pid})
             adjacency=defaultdict(set)
             for e in edges:adjacency[e.from_node_id].add(e.to_node_id);adjacency[e.to_node_id].add(e.from_node_id)
+            # Tubos que chegam na mesma caixa formam uma rede, mesmo sem trecho desenhado dentro dela.
+            for box in (e for e in components if isinstance(e,Equipment) and e.properties.get('network_box')):
+                inside=Polygon.from_bounds(*_box_bounds(box)).buffer(self.tol); reached=set(str(box.properties.get('connected_pipe_ids') or '').split(','))
+                hub=grid.find(box.position)
+                if hub is None: continue
+                for i,(point,ids) in enumerate(zip(coords,members)):
+                    if i!=hub and ids&reached and inside.covers(Point(point.x,point.y)):
+                        adjacency[nodes[hub].id].add(nodes[i].id);adjacency[nodes[i].id].add(nodes[hub].id)
             comps=[];seen=set()
             for n in [n.id for n in nodes]:
                 if n in seen:continue
@@ -102,8 +152,16 @@ class MEPConnectivityEngine:
                         if v not in seen:seen.add(v);stack.append(v)
                 comps.append(sorted(comp))
             open_ends=[n.id for n in nodes if len(adjacency[n.id])==1 and not any(not eid.startswith('pipe_') for eid in n.element_ids)]
-            networks.append(MEPNetwork(system_id=sid,nodes=nodes,edges=edges,components=comps,open_end_node_ids=open_ends))
+            networks.append(MEPNetwork(system_id=sid,nodes=nodes,edges=edges,components=comps,open_end_node_ids=open_ends,breaks=_breaks([e for e in elements if isinstance(e,Pipe)],nodes,comps)))
         return networks
+    def summarize(self,project:CBIMProject,networks:list[MEPNetwork]|None=None,*,limit:int=100)->list[NetworkSummary]:
+        systems={s.id:s for s in project.systems};rows=[]
+        for net in networks if networks is not None else self.build(project):
+            system=systems.get(net.system_id);total=sum(e.length for e in net.edges)
+            if not net.edges:continue
+            rows.append(NetworkSummary(system=(system.classification or '') if system else '',name=system.name if system else 'Sem sistema',pipe_length_m=round(total,3),
+                main_length_m=round(total-sum(b.length_m for b in net.breaks),3),pieces=len(net.breaks)+1,breaks=net.breaks[:limit],break_count=len(net.breaks)))
+        return sorted(rows,key=lambda r:-r.pipe_length_m)
     def enrich_relations(self,project:CBIMProject)->CBIMProject:
         p=project.model_copy(deep=True);existing={(r.type,r.from_id,r.to_id) for r in p.relations}
         for net in self.build(p):

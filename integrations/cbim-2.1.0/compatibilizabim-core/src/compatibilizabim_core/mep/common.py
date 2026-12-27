@@ -41,9 +41,10 @@ def diameter_m(entity: CadEntity, default_mm: float | None = None) -> float | No
 
 def fitting_type_from_label(label:str)->tuple[str,float|None]:
     up=label.upper()
-    if any(t in up for t in ('TEE','TÊ','_TE_')): return 'tee',None
+    # Junção a 45° (TO1350) e tê em isométrico (TI1200) são desenhados com três bocas.
+    if any(t in up for t in ('TEE','TÊ','_TE_','TEDESCE','TESOBE','_TO1350','_TI1200','JUNCAO','JUNÇÃO')): return 'tee',None
     if any(t in up for t in ('COR090','JOELHO','ELBOW','CURVA 90','CURVA90')): return 'elbow',90.0
-    if any(t in up for t in ('COR045','CURVA 45','CURVA45')): return 'elbow',45.0
+    if any(t in up for t in ('COR045','COR1350','CURVA 45','CURVA45')): return 'elbow',45.0
     if 'REDUC' in up: return 'reducer',None
     if any(t in up for t in ('LUVA','COUPLING')): return 'coupling',None
     if any(t in up for t in ('CRUZ','CROSS')): return 'cross',None

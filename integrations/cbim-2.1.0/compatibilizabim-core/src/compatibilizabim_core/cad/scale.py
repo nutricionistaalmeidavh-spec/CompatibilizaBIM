@@ -236,6 +236,7 @@ def rescale(document: CadDocument, factor: float) -> CadDocument:
 
     data['entities'] = [entity(e) for e in data['entities']]
     data['dimensions'] = [entity(e) for e in data['dimensions']]
+    data['leaders'] = [entity(e) for e in data['leaders']]
     for block in data['blocks'].values():
         block['base_point'] = point(block['base_point'])
         block['entities'] = [entity(e) for e in block['entities']]

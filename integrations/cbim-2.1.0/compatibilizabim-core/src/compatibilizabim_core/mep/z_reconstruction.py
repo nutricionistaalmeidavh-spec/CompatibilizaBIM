@@ -43,6 +43,11 @@ def _connectors(e):
     return []
 
 
+def _nodes(e):
+    # O ramal chega num vértice no meio do tubo principal, então todos os vértices ligam.
+    return list(e.path) if isinstance(e,Pipe) else _connectors(e)
+
+
 def _set_uniform_z(e,z:float,source:str):
     p=e.model_copy(deep=True)
     if isinstance(p,Pipe):
@@ -168,11 +173,11 @@ class MEPZReconstructor:
         grids=defaultdict(lambda:_XYGrid(self.config.connect_tolerance_m))
         for eid in mep_ids:
             e=by_id[eid]
-            for point in _connectors(e):grids[e.system_id].add(eid,point)
+            for point in _nodes(e):grids[e.system_id].add(eid,point)
         adjacency=defaultdict(set)
         for eid in mep_ids:
             e=by_id[eid]
-            for point in _connectors(e):
+            for point in _nodes(e):
                 for oid,op in grids[e.system_id].nearby(point):
                     if oid!=eid and _distance_xy(point,op)<=self.config.connect_tolerance_m:
                         adjacency[eid].add(oid);adjacency[oid].add(eid)
