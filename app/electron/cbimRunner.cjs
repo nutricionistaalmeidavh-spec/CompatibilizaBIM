@@ -7,6 +7,8 @@ const { pythonStudioCommand, studioLicenseArguments } = require('./studioWindow.
 const {monitor}=require('./processControl.cjs');
 const activeConversions = new Set();
 
+// Mesmo código de compatibilizabim_core.validation.cli: sem IfcOpenShell não há IFC.
+const IFC_WRITER_UNAVAILABLE = 4;
 const DISCIPLINES = new Set(['architecture', 'structure', 'hydraulic', 'fire']);
 
 function parseCadRequest(input) {
@@ -35,6 +37,9 @@ function parseCbimBatch(batch, expectedDiscipline, format = 'dwg') {
   if (!batch || !Array.isArray(batch.reports)) throw new Error('Relatório CBIM inválido ou ausente.');
   const report = batch.reports.find(x => x?.discipline === expectedDiscipline);
   const provider = format === 'dxf' ? 'ezdxf' : 'acadsharp';
+  // Sem relatório, o motivo da falha está nos blockers do próprio caso ("disciplina-arquivo: erro").
+  const failure = !report && (batch.blockers || []).find(x => String(x).startsWith(expectedDiscipline + '-'));
+  if (failure) throw new Error('A conversão falhou e nenhum relatório foi gerado. ' + failure);
   if (!report || report.provider !== provider) throw new Error(format === 'dxf'
     ? 'Relatório DXF não comprova processamento pelo ezdxf.'
     : 'Relatório CBIM não comprova processamento pelo ACadSharp.');
@@ -142,6 +147,7 @@ async function convertDwg({ signal, input, documentsDir, appSourceDir, resources
   onProgress({ stage: 'Importação '+request.format.toUpperCase()+' e reconhecimento CBIM', status: 'running' });
   const result = await runProcess(python, args, { signal, cwd: core, env, logPath, onProgress });
 
+  if (result.code === IFC_WRITER_UNAVAILABLE) throw new Error(result.stderr.trim() || 'O IfcOpenShell não está disponível, então nenhum IFC foi gravado.');
   const batchPath = path.join(outputDir, 'validation-batch.json');
   if (!fs.existsSync(batchPath)) {
     throw new Error('Conversão não concluiu. Arquivos preservados em ' + outputDir + '. ' + (result.stderr.trim() || 'Código ' + result.code));

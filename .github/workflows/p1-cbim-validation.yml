@@ -192,7 +192,7 @@ jobs:
 
   react-browser-qa:
     if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'run-cbim-qa'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # Playwright 1.56 ainda não suporta o Ubuntu 26.04
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -222,7 +222,7 @@ jobs:
   real-public-building-ifc-qa:
     # Explicit PR-label gate: never run/download external samples on each commit.
     if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'run-cbim-qa'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # Playwright 1.56 ainda não suporta o Ubuntu 26.04
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4

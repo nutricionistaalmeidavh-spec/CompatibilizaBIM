@@ -18,4 +18,13 @@ Height/elevation/vertical text evidence is now converted into conservative MEP Z
 
 
 ## 1.47.0 Revit Quality Reconstruction
-Composite CAD patterns are classified before wall fallback (stairs, floor/slab, sanitary terminals and counters), collinear wall fragments are merged, MEP junctions gain explicit fitting semantics, legacy IFC pipes use circular swept-disk geometry, and both IFC backends emit richer property/quantity data for downstream Revit schedules.
+Composite CAD patterns are classified before wall fallback (stairs, floor/slab, sanitary terminals and counters), collinear wall fragments are merged, MEP junctions gain explicit fitting semantics, IFC pipes use circular geometry, and the IFC carries richer property/quantity data for downstream Revit schedules.
+
+## Gravação de IFC
+O IfcOpenShell é o único gravador de IFC e é dependência obrigatória do Core. O gravador próprio (`legacy`) e a troca silenciosa (`auto`) foram desativados: `IFCBridge('legacy')` e `--ifc-backend legacy` falham com explicação.
+
+- Sem o IfcOpenShell, a conversão DWG/DXF para antes de ler o desenho, com código de saída 4 e a mensagem na tela, sem gravar IFC. As funções que não gravam IFC continuam funcionando.
+- O IFC só aparece no destino depois de completo.
+- O projeto CBIM segue embutido no IFC, no mesmo formato de antes. `IFCBridge().import_file` abre os IFCs novos e os gravados pelo `legacy`. Salvar o IFC de novo em outro programa remove esses dados, como já acontecia.
+- Os `GlobalId` são derivados dos IDs do CBIM com a mesma regra dos IFCs antigos.
+- Ambientes (`Space`) e vãos (`Opening`) não viram entidades IFC; seguem só nos dados CBIM embutidos.

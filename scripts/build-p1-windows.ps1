@@ -28,8 +28,8 @@ Push-Location $root
 try {
   python -m pip install -e $sdk
   Assert-Exit 'CBIM SDK'
-  python -m pip install -e "$core[ifc]"
-  Assert-Exit 'CBIM Core + IFC'
+  python -m pip install -e $core
+  Assert-Exit 'CBIM Core com IfcOpenShell'
   python -m pip install -r (Join-Path $root 'modules\compatibilizabim-requirements.txt')
   Assert-Exit 'Dependências IFC do visualizador'
   python -m pip install 'pyinstaller==6.21.0'
