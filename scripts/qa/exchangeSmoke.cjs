@@ -30,7 +30,7 @@ const root=path.join(__dirname,'../..'),artifacts=path.join(root,'test/react-qa-
     const save=page.getByRole('button',{name:'Gravar cópia'}),alert=page.getByRole('alert');
     await save.click();await alert.getByText('Escolha o fuso').waitFor();
     await page.getByLabel('Fuso do levantamento').selectOption('EPSG:31983');
-    // Projeto girado 30°: o segundo canto fica a 30 m no X do projeto.
+    // Projeto girado 30°. O segundo canto fica a 30 m no X do projeto, com o milímetro da topografia arredondado.
     const fill=async(name,x,y,e,n)=>{for(const [label,v] of [['X no projeto (m)',x],['Y no projeto (m)',y],['E no mapa (m)',e],['N no mapa (m)',n]])await page.getByLabel(label+', '+name).fill(v);};
     await fill('ponto 1','0','0','208188.493','7655620.949');
     await fill('ponto 2','3000','0','208214,474','7655635,949');
@@ -40,7 +40,7 @@ const root=path.join(__dirname,'../..'),artifacts=path.join(root,'test/react-qa-
     await page.getByLabel('Altitude do nível zero (m)').fill('546,8');
     await save.click();
     const result=page.getByRole('region',{name:'Cópia gravada'});
-    await result.getByText(/E 208\.188,493 m, N 7\.655\.620,949 m, altitude 546,80 m, ângulo 30,00/).waitFor({timeout:60000});
+    await result.getByText(/E 208\.188,493 m, N 7\.655\.620,949 m, altitude 546,80 m, ângulo 29,999\d/).waitFor({timeout:60000});
     await result.getByText(/Latitude -21,177500, longitude -47,810300/).waitFor();
     assert.match(await result.getByRole('row',{name:/^Posição no mapa/}).innerText(),/Certo/);
     assert.ok(before.equals(fs.readFileSync(ifc)));assert.match(fs.readFileSync(output,'latin1'),/IFCMAPCONVERSION/);
