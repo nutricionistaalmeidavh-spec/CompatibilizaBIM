@@ -9,7 +9,7 @@ from .structure.recognizer import StructuralRecognizer
 from .profiles import CadProfile, CadProfileEngine, observed_brazil_mep_profile
 from .mep import FireRecognizer, HydraulicRecognizer, MEPNetworkReconstructor, MEPZReconstructor, ZReconstructionConfig
 from .mep.connections import PipeConnector
-from .mep.pipe_runs import bridge_drawn_gaps
+from .mep.pipe_runs import bridge_drawn_gaps, split_at_diameter_changes
 from .mep.pipe_shapes import carry_diameters, curves_to_paths, merge_double_lines
 from .catalog import BrazilianCatalog,CatalogAdvisor,CatalogEnricher,load_brazil_seed
 from .connectivity import MEPConnectivityEngine
@@ -52,7 +52,7 @@ class CADToCBIMPipeline:
             source=self.profiles.apply(source,observed_brazil_mep_profile())
         if profile:
             source=self.profiles.apply(source,profile)
-        t=perf_counter();self._emit(progress,'geometry','start',None,input_entities=len(source.entities));cad=self.geometry.process(source,expand_inserts=False);cad=bridge_drawn_gaps(curves_to_paths(cad)) if include_hydraulic or include_fire else cad;self._emit(progress,'geometry','done',perf_counter()-t,output_entities=len(cad.entities))
+        t=perf_counter();self._emit(progress,'geometry','start',None,input_entities=len(source.entities));cad=self.geometry.process(source,expand_inserts=False);cad=split_at_diameter_changes(bridge_drawn_gaps(curves_to_paths(cad))) if include_hydraulic or include_fire else cad;self._emit(progress,'geometry','done',perf_counter()-t,output_entities=len(cad.entities))
         t=perf_counter();self._emit(progress,'topology','start');topo=self.topology.build(cad,progress=progress);self._emit(progress,'topology','done',perf_counter()-t,nodes=len(topo.nodes),edges=len(topo.edges))
         t=perf_counter();self._emit(progress,'architecture','start');project=self.architecture.recognize(cad,topo,project_name=project_name,progress=progress);self._emit(progress,'architecture','done',perf_counter()-t,elements=len(project.elements))
         t=perf_counter();project=self.levels.apply(project,levels);project=self.structure.enrich(project,cad,progress=progress);project=self.levels.apply(project,levels);self._emit(progress,'levels_structure','done',perf_counter()-t,elements=len(project.elements))
