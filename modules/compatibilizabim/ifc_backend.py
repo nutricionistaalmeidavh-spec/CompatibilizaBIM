@@ -64,6 +64,8 @@ class IfcOpenShellBackend:
         self._ifcopenshell = None
         self._geom = None
         self._unit = None
+        # Pares com caixas sobrepostas cuja malha não fecha: o volume não pôde ser medido.
+        self.unverified_pairs: list[tuple[str, str]] = []
 
     def _load(self) -> tuple[Any, Any]:
         if self._ifcopenshell is not None and self._geom is not None:
@@ -240,6 +242,7 @@ class IfcOpenShellBackend:
         settings = geom.settings()
         tree = geom.tree()
         tree.meshes = {}
+        tree.solids = {}
         settings.set("use-world-coords", True)
         for model in models:
             # Clash queries need triangulations in the spatial index.
@@ -282,59 +285,62 @@ class IfcOpenShellBackend:
         else:
             raise ValueError(f"Unsupported clash mode: {mode}")
         rows = [self.normalize_native_clash(clash) for clash in clashes]
-        if mode == "clearance":
-            return rows
-        # Coplanar intersections can escape the triangle crossing tests.
-        # Only recheck near-contact candidates, never infer a clash from bounds alone.
-        known = {(row["a_global_id"], row["b_global_id"]) for row in rows}
-        by_group = [{e.GlobalId: e for e in group if hasattr(e, "GlobalId")} for group in (group_a, group_b)]
-        candidates = tree.clash_clearance_many(group_a, group_b, clearance=1e-6, check_all=True)
-        for candidate in candidates:
-            row = self.normalize_native_clash(candidate)
-            key = (row["a_global_id"], row["b_global_id"])
-            if key in known or key[::-1] in known:
+        # O motor nativo pode devolver o par trocado; o primeiro elemento é sempre do grupo A.
+        ids_a = {getattr(e, "GlobalId", None) for e in group_a}
+        for row in rows:
+            if row["a_global_id"] not in ids_a and row["b_global_id"] in ids_a:
+                for field in ("global_id", "ifc_class", "name"):
+                    row[f"a_{field}"], row[f"b_{field}"] = row[f"b_{field}"], row[f"a_{field}"]
+                row["p1"], row["p2"] = row["p2"], row["p1"]
+        # O teste nativo procura faces que se cruzam. Uma peça inteira dentro da outra,
+        # ou faces coplanares, passam por ele; por isso o volume em comum também é medido.
+        from .solids import overlapping_pairs, solid_overlap
+
+        known = {frozenset((row["a_global_id"], row["b_global_id"])) for row in rows}
+        by_group = [
+            {e.GlobalId: e for e in group if hasattr(e, "GlobalId") and tree.meshes.get(e)}
+            for group in (group_a, group_b)
+        ]
+        meshes = [{guid: tree.meshes[e] for guid, e in elements.items()} for elements in by_group]
+        minimum_depth = tolerance if mode == "intersection" else 0.0
+        unverified = dict.fromkeys(self.unverified_pairs)
+        seen: set[frozenset[str]] = set()
+        for key in overlapping_pairs(*meshes):
+            pair = frozenset(key)
+            if key[0] == key[1] or pair in known or pair in seen:
                 continue
-            meshes = [tree.meshes.get(by_id.get(guid)) for by_id, guid in zip(by_group, key)]
-            if not all(meshes):
+            seen.add(pair)
+            solids = [self._solid(tree, elements[guid]) for elements, guid in zip(by_group, key)]
+            if not all(solids):
+                unverified[key] = None
                 continue
-            overlap = self._solid_overlap(*meshes)
-            if overlap is None:
+            overlap = solid_overlap(*solids)
+            if overlap is None or overlap.depth <= minimum_depth:
                 continue
-            p1, p2, depth = overlap
-            if depth > (tolerance if mode == "intersection" else 0):
-                row.update(p1=p1, p2=p2, distance=depth, clash_type=mode)
-                rows.append(row)
-                known.add(key)
+            first, second = (elements[guid] for elements, guid in zip(by_group, key))
+            rows.append({
+                "a_global_id": key[0],
+                "b_global_id": key[1],
+                "a_ifc_class": str(first.is_a()),
+                "b_ifc_class": str(second.is_a()),
+                "a_name": getattr(first, "Name", None),
+                "b_name": getattr(second, "Name", None),
+                "clash_type": mode,
+                "p1": overlap.p1,
+                "p2": overlap.p2,
+                # No modo de afastamento a distância é a folga, e peças sobrepostas não têm folga.
+                "distance": 0.0 if mode == "clearance" else overlap.depth,
+            })
+        self.unverified_pairs = list(unverified)
         return rows
 
     @staticmethod
-    def _solid_overlap(left, right):
-        import numpy as np
-        from manifold3d import Manifold, Mesh64, Error
+    def _solid(tree: Any, element: Any) -> Any:
+        from .solids import closed_solid
 
-        solids = []
-        for vertices, faces in (left, right):
-            mesh = Mesh64(np.asarray(vertices, dtype=np.float64).reshape(-1, 3),
-                          np.asarray(faces, dtype=np.uint64).reshape(-1, 3))
-            solid = Manifold(mesh)
-            if solid.status() != Error.NoError:
-                return None
-            solids.append(solid)
-        common = solids[0] ^ solids[1]
-        if common.is_empty() or common.volume() <= 1e-12:
-            return None
-        points = np.asarray(common.to_mesh64().vert_properties)[:, :3]
-        # Minimum projected thickness along the faces of the overlap.
-        triangles = points[common.to_mesh64().tri_verts]
-        normals = np.cross(triangles[:, 1] - triangles[:, 0], triangles[:, 2] - triangles[:, 0])
-        lengths = np.linalg.norm(normals, axis=1)
-        normals = normals[lengths > 0] / lengths[lengths > 0, None]
-        if not len(normals):
-            return None
-        directions = np.unique(np.round(normals, 10), axis=0)
-        depth, axis = min(((float(np.ptp(points @ n)), n) for n in directions), key=lambda x: x[0])
-        center = points.mean(axis=0)
-        return (center - axis * depth / 2).tolist(), (center + axis * depth / 2).tolist(), depth
+        if element not in tree.solids:
+            tree.solids[element] = closed_solid(*tree.meshes[element])
+        return tree.solids[element]
 
     @staticmethod
     def normalize_native_clash(clash: Any) -> dict[str, Any]:

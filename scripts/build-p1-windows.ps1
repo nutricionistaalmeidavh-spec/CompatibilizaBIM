@@ -47,7 +47,8 @@ try {
     '--distpath', $dist, '--workpath', (Join-Path $stage 'pyinstaller-work'),
     '--specpath', $stage, '--paths', (Join-Path $root 'modules'),
     '--paths', (Join-Path $core 'src'), '--paths', (Join-Path $sdk 'src'),
-    '--hidden-import', 'manifold3d',
+    '--hidden-import', 'manifold3d', '--collect-data', 'trimesh',
+    '--hidden-import', 'trimesh', '--hidden-import', 'networkx',
     '--collect-all', 'ifcopenshell', '--collect-all', 'shapely',
     '--collect-all', 'ezdxf', '--collect-all', 'cryptography',
     '--collect-all', 'pydantic', '--collect-all', 'sympy', '--collect-all', 'mpmath', $script
