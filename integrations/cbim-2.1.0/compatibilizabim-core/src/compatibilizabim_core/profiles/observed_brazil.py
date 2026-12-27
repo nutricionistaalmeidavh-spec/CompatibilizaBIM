@@ -16,6 +16,7 @@ def observed_brazil_mep_profile() -> CadProfile:
             CadRule(id='af-tb', target='pipe', layer='H-AF-TB', match='exact', system='cold_water', priority=100),
             CadRule(id='af-cx', target='fitting', layer='H-AF-CX', match='exact', system='cold_water', priority=100),
             CadRule(id='es-tb', target='pipe', layer='H-ES-TB', match='exact', system='sanitary', priority=100),
+            CadRule(id='ap-tb', target='pipe', layer='H-AP-TB', match='exact', system='rainwater', priority=100),
             CadRule(id='inc-tb', target='pipe', layer='H-INC-TB', match='exact', system='fire_protection', priority=100),
             CadRule(id='inc-cx', target='fitting', layer='H-INC-CX', match='exact', system='fire_protection', priority=100),
             CadRule(id='spk', target='pipe', layer='REDE SPK', match='exact', system='fire_protection', priority=90),

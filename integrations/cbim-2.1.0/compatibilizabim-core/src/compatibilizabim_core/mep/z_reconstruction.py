@@ -163,7 +163,8 @@ class MEPZReconstructor:
         for eid in mep_ids:
             if eid in direct or eid in vertical or eid in unresolved: continue
             e=by_id[eid]; zs=[q.z for q in _connectors(e)]
-            if zs and any(abs(float(z))>1e-9 for z in zs): direct.add(eid)
+            base=self._storey_elevation(p,e)
+            if zs and any(abs(float(z)-base)>1e-9 for z in zs): direct.add(eid)
 
         # Rebuild element list before graphing.
         p.elements=[by_id.get(e.id,e) for e in p.elements]

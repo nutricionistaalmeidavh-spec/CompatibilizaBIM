@@ -64,3 +64,26 @@ test('sem medida conferida devolve a avaliação da escala e repassa a confirma�
   for (const scaleConfirmation of [{ drawingUnits: 0, realM: 1, confirmedBy: 'x' }, { drawingUnits: 1, realM: 1, confirmedBy: ' ' }])
     await assert.rejects(convert({ scaleConfirmation }), TypeError);
 });
+test('camadas e pavimentos confirmados vão ao motor num arquivo do job', async t => {
+  const documentsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cbim-camadas-'));
+  t.after(() => fs.rmSync(documentsDir, { recursive: true, force: true }));
+  let args;
+  const runProcess = async (program, given) => {
+    args = given; const output = given[given.indexOf('--output') + 1];
+    fs.writeFileSync(path.join(output, 'hydraulic-rede.scale.json'), '{"status":"suspect"}');
+    fs.writeFileSync(path.join(output, 'hydraulic-rede.survey.json'), '{"layers":[{"name":"A"}]}');
+    return { code: 5, stdout: '', stderr: '' };
+  };
+  const convert = drawingSetup => convertDwg({
+    input: { name: 'rede.dxf', discipline: 'hydraulic', base64: 'QUJDRA==', drawingSetup }, documentsDir, runProcess,
+    appSourceDir: path.resolve(__dirname, '..', 'app'), resourcesDir: ''
+  });
+  const result = await convert({ confirmedBy: ' Ana ', office: '', layers: { A: 'wall' }, storeys: [{ name: 'Térreo', elevationM: 0, heightM: 3, area: [0, 0, 1, 1], commonPoint: null }] });
+  assert.equal(result.survey.layers[0].name, 'A');
+  assert.equal(args[args.indexOf('--office-profiles') + 1], path.join(documentsDir, 'Engenharia360', 'CBIM', 'perfis'));
+  assert.deepEqual(JSON.parse(fs.readFileSync(args[args.indexOf('--setup') + 1], 'utf8')), { confirmed_by: 'Ana', office: null, layers: { A: 'wall' },
+    storeys: [{ name: 'Térreo', elevation_m: 0, height_m: 3, area: [0, 0, 1, 1], common_point: null }] });
+  await convert();
+  assert.ok(!args.includes('--setup'));
+  await assert.rejects(convert({ confirmedBy: '' }), /quem conferiu as camadas/);
+});

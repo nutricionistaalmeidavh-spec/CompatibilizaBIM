@@ -28,7 +28,7 @@ function parseCadRequest(input) {
     throw new TypeError('Conteúdo CAD não corresponde à codificação informada.');
   const filename = path.basename(original).replace(/[^a-zA-Z0-9._-]/g, '_');
   return { filename, discipline, bytes, format, unitlessScaleToM: input.unitlessScaleToM,
-    scaleConfirmation: parseScaleConfirmation(input.scaleConfirmation) };
+    scaleConfirmation: parseScaleConfirmation(input.scaleConfirmation), drawingSetup: parseDrawingSetup(input.drawingSetup) };
 }
 
 function parseScaleConfirmation(input) {
@@ -39,6 +39,25 @@ function parseScaleConfirmation(input) {
     throw new TypeError('Informe a medida no CAD e a medida real em metros, as duas maiores que zero.');
   if (!confirmedBy || confirmedBy.length > 120) throw new TypeError('Informe o nome de quem conferiu a medida.');
   return { value: drawingUnits + ':' + realM, confirmedBy };
+}
+
+// O motor valida o conteúdo; aqui só se limita forma e tamanho do que veio da tela.
+function parseDrawingSetup(input) {
+  if (input === undefined || input === null) return null;
+  const confirmedBy = String(input.confirmedBy || '').trim();
+  if (!confirmedBy || confirmedBy.length > 120) throw new TypeError('Informe o nome de quem conferiu as camadas.');
+  const layers = Object.entries(input.layers || {}), storeys = input.storeys || [];
+  if (layers.length > 5000 || !Array.isArray(storeys) || storeys.length > 60) throw new TypeError('Lista de camadas ou de pavimentos inválida.');
+  return {
+    confirmed_by: confirmedBy, office: String(input.office || '').trim().slice(0, 80) || null,
+    layers: Object.fromEntries(layers.map(([name, use]) => [String(name), String(use)])),
+    storeys: storeys.map(s => ({ name: String(s.name || '').trim(), elevation_m: Number(s.elevationM), height_m: Number(s.heightM),
+      area: s.area ? s.area.map(Number) : null, common_point: s.commonPoint ? s.commonPoint.map(Number) : null }))
+  };
+}
+
+function readSurvey(file) {
+  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; }
 }
 
 function parseDwgRequest(input) {
@@ -160,14 +179,21 @@ async function convertDwg({ signal, input, documentsDir, appSourceDir, resources
   if (request.scaleConfirmation) args.push(
     '--confirm-scale', (isDxf ? '' : request.discipline + '=') + request.scaleConfirmation.value,
     '--scale-confirmed-by', request.scaleConfirmation.confirmedBy);
+  args.push('--office-profiles', path.join(documentsDir, 'Engenharia360', 'CBIM', 'perfis'));
+  if (request.drawingSetup) {
+    const setupPath = path.join(outputDir, 'camadas-e-pavimentos.json');
+    fs.writeFileSync(setupPath, JSON.stringify(request.drawingSetup, null, 2));
+    args.push('--setup', (isDxf ? '' : request.discipline + '=') + setupPath);
+  }
   onProgress({ stage: 'Importação '+request.format.toUpperCase()+' e reconhecimento CBIM', status: 'running' });
   const result = await runProcess(python, args, { signal, cwd: core, env, logPath, onProgress });
 
   if (result.code === IFC_WRITER_UNAVAILABLE) throw new Error(result.stderr.trim() || 'O IfcOpenShell não está disponível, então nenhum IFC foi gravado.');
+  const surveyPath = path.join(outputDir, name + '.survey.json');
   const scalePath = path.join(outputDir, name + '.scale.json');
   if (result.code === SCALE_NOT_CONFIRMED && fs.existsSync(scalePath)) {
     onProgress({ stage: 'Falta confirmar uma medida do desenho', status: 'partial' });
-    return { scalePending: JSON.parse(fs.readFileSync(scalePath, 'utf8')), outputDir };
+    return { scalePending: JSON.parse(fs.readFileSync(scalePath, 'utf8')), survey: readSurvey(surveyPath), outputDir };
   }
   const batchPath = path.join(outputDir, 'validation-batch.json');
   if (!fs.existsSync(batchPath)) {
@@ -204,8 +230,8 @@ async function convertDwg({ signal, input, documentsDir, appSourceDir, resources
   return {
     ifcName, ifcBase64: tooLarge ? null : fs.readFileSync(ifcPath).toString('base64'),
     report, outputDir, workspaceDir, studioError, validationPassed: batch.all_passed === true,
-    needsReview, tooLarge, ifcPath
+    needsReview, tooLarge, ifcPath, survey: readSurvey(surveyPath)
   };
 }
 
-module.exports = { parseCadRequest, parseScaleConfirmation, parseDwgRequest, parseCbimBatch, convertDwg, cancelConversion, runCbimProcess };
+module.exports = { parseCadRequest, parseScaleConfirmation, parseDrawingSetup, parseDwgRequest, parseCbimBatch, convertDwg, cancelConversion, runCbimProcess };

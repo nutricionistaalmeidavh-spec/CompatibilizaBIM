@@ -15,7 +15,8 @@ from compatibilizabim_core.cad.dxf_coverage import coverage_notes, dxf_coverage
 from compatibilizabim_core.cad.scale import parse_scale_confirmation
 from compatibilizabim_core.dwg.models import DWGImportDiagnostics, DWGImportResult
 from compatibilizabim_core.ifc import IFCBridge, IfcOpenShellUnavailable
-from compatibilizabim_core.validation.cli import EXIT_IFC_WRITER_UNAVAILABLE, confirmed_by_name, add_scale_arguments, batch_exit_code
+from compatibilizabim_core.layers import load_office_profiles
+from compatibilizabim_core.validation.cli import EXIT_IFC_WRITER_UNAVAILABLE, add_scale_arguments, add_setup_arguments, batch_exit_code, confirmed_by_name, load_setup
 from compatibilizabim_core.validation.models import ValidationCase
 from compatibilizabim_core.validation.runner import RealDWGValidationRunner
 
@@ -49,6 +50,7 @@ def main(argv=None):
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--unitless-scale-to-m', type=float, default=1)
     add_scale_arguments(parser, 'UNIDADES:METROS')
+    add_setup_arguments(parser, 'ARQUIVO.json')
     args = parser.parse_args(argv)
     if not args.source.is_file() or args.source.suffix.lower() != '.dxf':
         parser.error('Informe um arquivo DXF local válido')
@@ -56,7 +58,14 @@ def main(argv=None):
         parser.error('O fator de escala deve ser positivo')
     if len(args.confirm_scale) > 1:
         parser.error('Informe uma medida só')
-    confirmation = None
+    if len(args.setup) > 1:
+        parser.error('Informe um arquivo de camadas só')
+    confirmation = setup = None
+    if args.setup:
+        try:
+            setup = load_setup(args.setup[0], args.office_profiles)
+        except ValueError as exc:
+            parser.error(str(exc))
     if args.confirm_scale:
         try:
             confirmation = parse_scale_confirmation(args.confirm_scale[0], confirmed_by_name(args))
@@ -71,10 +80,11 @@ def main(argv=None):
     case = ValidationCase(
         name=f'{args.discipline}-{args.source.stem}', discipline=args.discipline,
         source_path=str(args.source), evidence_kind='real_project', resolve_xrefs=False,
-        scale_confirmation=confirmation,
+        scale_confirmation=confirmation, setup=setup,
     )
     batch = RealDWGValidationRunner(
-        adapter, output_dir=args.output, allow_unconfirmed_scale=args.allow_unconfirmed_scale).run_batch([case], federate=False)
+        adapter, output_dir=args.output, allow_unconfirmed_scale=args.allow_unconfirmed_scale,
+        office_profiles=load_office_profiles(args.office_profiles)).run_batch([case], federate=False)
     # A single DXF cannot provide the four-discipline production evidence
     # of the native DWG pilot gate, but lack of ACadSharp is not an error here.
     batch.blockers = [

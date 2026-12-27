@@ -78,7 +78,8 @@ class ScaleAssessment(ScaleModel):
 class ScaleNotConfirmed(RuntimeError):
     """O desenho foi lido, mas ninguém conferiu a escala; nada foi reconhecido."""
 
-    def __init__(self, assessment: ScaleAssessment):
+    def __init__(self, assessment: ScaleAssessment, survey=None):
+        self.survey = survey
         self.assessment = assessment
         super().__init__('Escala ainda não confirmada. Informe uma medida conhecida do desenho para continuar.')
 

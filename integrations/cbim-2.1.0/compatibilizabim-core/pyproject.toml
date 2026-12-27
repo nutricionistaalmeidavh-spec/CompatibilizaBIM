@@ -11,6 +11,7 @@ dependencies = [
   "pydantic>=2.8,<3",
   "ezdxf>=1.3,<2",
   "shapely>=2.0,<3",
+  "rapidfuzz>=3.9,<5",
   "cbim-sdk>=0.4.0,<0.5",
   "cryptography>=45,<47",
   "ifcopenshell>=0.8.3,<0.9"
@@ -29,6 +30,7 @@ addopts = "-q"
 
 [project.scripts]
 cbim-validate-dwg = "compatibilizabim_core.validation.cli:main"
+cbim-gabarito = "compatibilizabim_core.benchmark.cli:main"
 cbim-product = "compatibilizabim_core.product.cli:main"
 cbim-desktop = "compatibilizabim_core.desktop.cli:main"
 cbim-commercial = "compatibilizabim_core.commercial.cli:main"

@@ -8,7 +8,7 @@ from shapely.strtree import STRtree
 from shapely.ops import nearest_points
 from cbim_sdk import CBIMProject
 from cbim_sdk.models import Building,Column,Door,Furniture,Point3D,SanitaryTerminal,Site,Slab,SourceRef,Space,Stair,Wall,Window
-from ..cad.model import CadDocument,CadInsert,CadLine,CadPolyline,CadText
+from ..cad.model import CadDocument,CadInsert,CadLine,CadPolyline,CadText,recognition_layer
 from ..topology.model import TopologyGraph
 from ..geometry.analysis import closed_contours
 
@@ -172,14 +172,14 @@ class ArchitectureRecognizer:
         cfg=self.config; p=CBIMProject(name=project_name,sites=[Site(name='Local Site')],buildings=[Building(name='Building')]); walls=[]; used=set(); candidates=[]
 
         # Composite objects are recognized before walls so their source primitives are reserved.
-        wall_source=[e for e in document.entities if isinstance(e,CadLine) and tag(e.layer,'WALL','PAREDE','ALV')]
+        wall_source=[e for e in document.entities if isinstance(e,CadLine) and tag(recognition_layer(e),'WALL','PAREDE','ALV')]
         stairs,stair_used=_detect_stairs(document,wall_source,cfg);p.elements.extend(stairs);used|=stair_used
         p.metadata['architecture_stair_count']=len(stairs);p.metadata['architecture_stair_reserved_line_count']=len(stair_used)
 
         # Floors/slabs: direct closed polylines first, then closed contours built from PISOS/LAJE linework.
         slab_keys=set()
         for e in document.entities:
-            if isinstance(e,CadPolyline) and e.closed and tag(e.layer,'PISO','FLOOR','LAJE','SLAB'):
+            if isinstance(e,CadPolyline) and e.closed and tag(recognition_layer(e),'PISO','FLOOR','LAJE','SLAB'):
                 poly=LineString([(q.x,q.y) for q in e.points+[e.points[0]]]).buffer(0)
                 xs=[q.x for q in e.points];ys=[q.y for q in e.points]
                 if (max(xs)-min(xs))*(max(ys)-min(ys))<.5:continue
@@ -187,7 +187,7 @@ class ArchitectureRecognizer:
                 if key in slab_keys:continue
                 slab_keys.add(key);used.add(e.id)
                 p.elements.append(Slab(boundary=[Point3D(x=q.x,y=q.y,z=q.z) for q in e.points],thickness=cfg.default_slab_thickness,confidence=.94,source_refs=[source_ref(document,e)],properties={'recognition':'floor_layer_closed_polyline'}))
-        floor_lines=[e for e in document.entities if isinstance(e,CadLine) and tag(e.layer,'PISO','FLOOR','LAJE','SLAB')]
+        floor_lines=[e for e in document.entities if isinstance(e,CadLine) and tag(recognition_layer(e),'PISO','FLOOR','LAJE','SLAB')]
         for poly in closed_contours(floor_lines):
             if poly.area<.5:continue
             key=tuple(round(v,5) for v in poly.bounds)
@@ -198,19 +198,19 @@ class ArchitectureRecognizer:
 
         # Sanitary fixtures and casework/counters are higher-level objects, never walls.
         for e in document.entities:
-            label=f'{e.layer} {getattr(e,"block_name","")}'
+            label=f'{recognition_layer(e)} {getattr(e,"block_name","")}'
             if isinstance(e,CadInsert) and tag(label,'PIA','CUBA','SINK','LAVATORIO','LAVATÓRIO','VASO','BACIA','TOILET','MICTORIO','MICTÓRIO','CHUVEIRO','SHOWER','TANQUE'):
                 w,d=_block_bounds(document,e.block_name);w=max(.2,w*abs(e.xscale));d=max(.2,d*abs(e.yscale))
                 p.elements.append(SanitaryTerminal(position=Point3D(x=e.position.x,y=e.position.y,z=e.position.z),terminal_type=_terminal_type(label),width=w,depth=d,height=.85,rotation_deg=e.rotation_deg,confidence=.94,source_refs=[source_ref(document,e)],properties={'recognition':'sanitary_block'}));used.add(e.id)
             elif isinstance(e,CadInsert) and tag(label,'BALCAO','BALCÃO','BANCADA','COUNTER','CABINET','ARMARIO','ARMÁRIO'):
                 w,d=_block_bounds(document,e.block_name);w=max(.2,w*abs(e.xscale));d=max(.2,d*abs(e.yscale))
                 p.elements.append(Furniture(position=Point3D(x=e.position.x,y=e.position.y,z=e.position.z),furniture_type='counter',width=w,depth=d,height=.90,rotation_deg=e.rotation_deg,confidence=.92,source_refs=[source_ref(document,e)],properties={'recognition':'casework_block'}));used.add(e.id)
-            elif isinstance(e,CadPolyline) and e.closed and tag(e.layer,'PIA','CUBA','LAVATORIO','LAVATÓRIO','BANCADA','BALCAO','BALCÃO','COUNTER','CABINET'):
+            elif isinstance(e,CadPolyline) and e.closed and tag(recognition_layer(e),'PIA','CUBA','LAVATORIO','LAVATÓRIO','BANCADA','BALCAO','BALCÃO','COUNTER','CABINET'):
                 xs=[q.x for q in e.points];ys=[q.y for q in e.points];w=max(xs)-min(xs);d=max(ys)-min(ys)
                 if w<.15 or d<.15:continue
                 pos=Point3D(x=(max(xs)+min(xs))/2,y=(max(ys)+min(ys))/2,z=min(q.z for q in e.points))
-                if tag(e.layer,'PIA','CUBA','LAVATORIO','LAVATÓRIO'):
-                    p.elements.append(SanitaryTerminal(position=pos,terminal_type=_terminal_type(e.layer),width=w,depth=d,height=.85,confidence=.86,source_refs=[source_ref(document,e)],properties={'recognition':'sanitary_closed_polyline','requires_review':True}))
+                if tag(recognition_layer(e),'PIA','CUBA','LAVATORIO','LAVATÓRIO'):
+                    p.elements.append(SanitaryTerminal(position=pos,terminal_type=_terminal_type(recognition_layer(e)),width=w,depth=d,height=.85,confidence=.86,source_refs=[source_ref(document,e)],properties={'recognition':'sanitary_closed_polyline','requires_review':True}))
                 else:
                     p.elements.append(Furniture(position=pos,furniture_type='counter',width=w,depth=d,height=.90,confidence=.86,source_refs=[source_ref(document,e)],properties={'recognition':'casework_closed_polyline','requires_review':True}))
                 used.add(e.id)
@@ -236,13 +236,13 @@ class ArchitectureRecognizer:
         walls=_merge_walls(walls,cfg.wall_merge_tolerance);p.elements.extend(walls);p.metadata['architecture_wall_count']=len(walls)
 
         for e in document.entities:
-            if isinstance(e,CadPolyline) and e.closed and tag(e.layer,'COLUMN','PILAR'):
+            if isinstance(e,CadPolyline) and e.closed and tag(recognition_layer(e),'COLUMN','PILAR'):
                 xs=[q.x for q in e.points];ys=[q.y for q in e.points]; w,d=max(xs)-min(xs),max(ys)-min(ys)
                 if w>0 and d>0:p.elements.append(Column(center=Point3D(x=(max(xs)+min(xs))/2,y=(max(ys)+min(ys))/2),width=w,depth=d,height=cfg.default_height,confidence=.97,source_refs=[source_ref(document,e)],properties={'structural':True}))
         wall_geoms=[LineString([(w.start.x,w.start.y),(w.end.x,w.end.y)]) for w in walls];wall_tree=STRtree(wall_geoms) if wall_geoms else None
         for e in document.entities:
             if not isinstance(e,CadInsert):continue
-            label=f'{e.layer} {e.block_name}'
+            label=f'{recognition_layer(e)} {e.block_name}'
             if not tag(label,'DOOR','PORTA','WINDOW','JANELA'):continue
             width=max(.1,block_width(document,e.block_name)*abs(e.xscale)); point=Point(e.position.x,e.position.y); host=None; best=1e9
             if wall_tree is not None:

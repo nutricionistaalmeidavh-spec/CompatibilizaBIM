@@ -11,7 +11,7 @@ import math
 from shapely.geometry import LineString, Point, box
 from shapely.strtree import STRtree
 
-from ..cad.model import CadDocument, CadInsert, CadLine
+from ..cad.model import CadDocument, CadInsert, CadLine, recognition_layer
 from ..geometry.footprint import BlockFootprints
 from .common import fitting_type_from_label
 from .semantics import classify_layer_role, classify_mep_entity, is_box_block
@@ -52,7 +52,7 @@ def bridge_drawn_gaps(document: CadDocument) -> CadDocument:
     # O que passa por cima pode ser de outro sistema, ou de uma camada que ainda não tem regra.
     crossing_tree = STRtree([
         LineString([(e.start.x, e.start.y), (e.end.x, e.end.y)]) for e in document.entities
-        if isinstance(e, CadLine) and classify_layer_role(e.layer) in {'mep', 'unknown'}
+        if isinstance(e, CadLine) and classify_layer_role(recognition_layer(e)) in {'mep', 'unknown'}
         and math.hypot(e.end.x - e.start.x, e.end.y - e.start.y) >= MIN_CROSSING_LENGTH_M])
     footprints = BlockFootprints(document)
     inline, boxes = [], []

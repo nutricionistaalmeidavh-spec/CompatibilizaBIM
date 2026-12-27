@@ -631,3 +631,18 @@ body{background:var(--cbim-page)}
  .cbim-react-app .studio-sidebar .studio-nav-symbol{pointer-events:none}
  .cbim-react-app .studio-sidebar .studio-backup-tools{flex:0 0 auto;min-width:max-content}
 }
+
+/* Conferência de camadas e pavimentos antes da conversão */
+.cbim-setup-scroll{overflow:auto;max-height:420px;border:1px solid var(--cbim-border);border-radius:8px}
+.cbim-setup-table{width:100%;border-collapse:collapse}
+.cbim-setup-table th,.cbim-setup-table td{padding:8px 10px;text-align:left;vertical-align:top;border-bottom:1px solid #edf0f3}
+.cbim-setup-table thead th{position:sticky;top:0;background:#f5f8fb}
+.cbim-setup-table small{display:block;color:#627083;overflow-wrap:anywhere}
+.cbim-setup-storey{padding:8px 0}
+.cbim-setup-check{display:flex;gap:8px;align-items:center}
+.cbim-setup-check input{width:auto}
+.cbim-setup-preview{display:block;width:100%;max-height:420px;background:#f8fafc;border-radius:8px}
+.cbim-setup-preview path{fill:none;stroke:#8291a5;stroke-width:1}
+.cbim-setup-preview rect{fill:none;stroke:#8291a5;stroke-width:1.5;stroke-dasharray:5 4}
+.cbim-setup-preview .used rect{stroke:#155bef;stroke-dasharray:none;stroke-width:2.5}
+.cbim-setup-preview text{font-size:34px;font-weight:700;fill:#155bef}
