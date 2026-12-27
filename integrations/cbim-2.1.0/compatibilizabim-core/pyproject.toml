@@ -22,7 +22,9 @@ dependencies = [
   "wntr>=1.5,<1.6",
   "six>=1.16,<2",
   # Memória em PDF: Typst, Apache-2.0.
-  "typst>=0.15,<0.16"
+  "typst>=0.15,<0.16",
+  # Pórtico em segunda ordem: PyNite, MIT.
+  "PyNiteFEA>=3.4,<3.5"
 ]
 
 [project.optional-dependencies]
