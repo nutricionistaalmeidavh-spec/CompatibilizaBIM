@@ -659,3 +659,9 @@ body{background:var(--cbim-page)}
 .cbim-network .point.used circle{fill:#155bef;stroke:#155bef}
 .cbim-network .point.origin circle{fill:#0b7a4b;stroke:#0b7a4b}
 .cbim-network .point.picked circle{stroke:#155bef;stroke-width:6}
+.cbim-viewer3d-canvas{min-height:0}
+.cbim-viewer3d.open{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:12px}
+.cbim-viewer3d.open .cbim-viewer3d-canvas{height:620px;border-radius:8px;overflow:hidden;touch-action:none}
+.cbim-viewer3d aside{max-height:620px;overflow:auto}
+.cbim-viewer3d canvas{display:block}
+@media(max-width:1000px){.cbim-viewer3d.open{grid-template-columns:1fr}}

@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "@glideapps/glide-data-grid": "6.0.4-alpha24",
+    "@thatopen/fragments": "3.6.2",
     "frappe-gantt": "1.2.2",
     "lodash": "^4.17.21",
     "marked": "^16.0.10",
@@ -23,7 +24,9 @@
     "react-dom": "^19.1.1",
     "react-resizable-panels": "2.1.9",
     "react-responsive-carousel": "^3.2.23",
-    "sql.js": "^1.11.0"
+    "sql.js": "^1.11.0",
+    "three": "0.188.0",
+    "web-ifc": "0.0.81"
   },
   "devDependencies": {
     "@types/react": "^19.1.16",

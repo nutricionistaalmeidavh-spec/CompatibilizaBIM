@@ -226,6 +226,14 @@ jobs:
           node scripts/qa/reactBrowserSmoke.cjs || { cat /tmp/cbim-vite.log; exit 1; }
           node scripts/qa/scaleConfirmationSmoke.cjs
           node scripts/qa/hydraulicsSmoke.cjs
+          node scripts/qa/ifcViewerSmoke.cjs
+      - name: Abrir um IFC de 100 MB com dois núcleos
+        env:
+          QA_MAX_SECONDS: '120'
+          QA_MAX_MB: '2048'
+        run: |
+          python scripts/qa/synthetic_ifc.py /tmp/cem.ifc 100
+          taskset -c 0,1 node scripts/qa/ifcViewerSmoke.cjs /tmp/cem.ifc
       - name: Save React regression screenshots
         uses: actions/upload-artifact@v4
         if: always()
