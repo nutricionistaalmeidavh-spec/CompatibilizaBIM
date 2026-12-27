@@ -28,7 +28,7 @@ function parseCadRequest(input) {
     throw new TypeError('Conteúdo CAD não corresponde à codificação informada.');
   const filename = path.basename(original).replace(/[^a-zA-Z0-9._-]/g, '_');
   return { filename, discipline, bytes, format, unitlessScaleToM: input.unitlessScaleToM,
-    scaleConfirmation: parseScaleConfirmation(input.scaleConfirmation), drawingSetup: parseDrawingSetup(input.drawingSetup) };
+    scaleConfirmation: parseScaleConfirmation(input.scaleConfirmation), drawingSetup: parseDrawingSetup(input.drawingSetup), ids: parseIds(input.idsText) };
 }
 
 function parseScaleConfirmation(input) {
@@ -52,8 +52,15 @@ function parseDrawingSetup(input) {
     confirmed_by: confirmedBy, office: String(input.office || '').trim().slice(0, 80) || null,
     layers: Object.fromEntries(layers.map(([name, use]) => [String(name), String(use)])),
     storeys: storeys.map(s => ({ name: String(s.name || '').trim(), elevation_m: Number(s.elevationM), height_m: Number(s.heightM),
-      area: s.area ? s.area.map(Number) : null, common_point: s.commonPoint ? s.commonPoint.map(Number) : null }))
+      area: s.area ? s.area.map(Number) : null, common_point: s.commonPoint ? s.commonPoint.map(Number) : null })),
+    materials: Object.fromEntries(Object.entries(input.materials || {}).map(([use, name]) => [String(use), String(name).slice(0, 120)]))
   };
+}
+
+function parseIds(text) {
+  if (text === undefined || text === null || text === '') return null;
+  if (typeof text !== 'string' || text.length > 5_000_000 || !/<(?:\w+:)?ids[\s>]/.test(text)) throw new TypeError('O arquivo de requisitos não é um IDS válido.');
+  return text;
 }
 
 function readSurvey(file) {
@@ -184,6 +191,11 @@ async function convertDwg({ signal, input, documentsDir, appSourceDir, resources
     const setupPath = path.join(outputDir, 'camadas-e-pavimentos.json');
     fs.writeFileSync(setupPath, JSON.stringify(request.drawingSetup, null, 2));
     args.push('--setup', (isDxf ? '' : request.discipline + '=') + setupPath);
+  }
+  if (request.ids) {
+    const idsPath = path.join(outputDir, 'requisitos-do-cliente.ids');
+    fs.writeFileSync(idsPath, request.ids);
+    args.push('--ids', idsPath);
   }
   onProgress({ stage: 'Importação '+request.format.toUpperCase()+' e reconhecimento CBIM', status: 'running' });
   const result = await runProcess(python, args, { signal, cwd: core, env, logPath, onProgress });

@@ -14,6 +14,8 @@ dependencies = [
   "rapidfuzz>=3.9,<5",
   "cbim-sdk>=0.4.0,<0.5",
   "cryptography>=45,<47",
+  # Leitor de XML do IfcTester. Ele mesmo entra com --no-deps: a lista dele traz o bcf-client, publicado como GPL.
+  "xmlschema>=3,<5",
   "ifcopenshell>=0.8.3,<0.9"
 ]
 
@@ -22,6 +24,9 @@ dev = ["pytest>=8"]
 # O IfcOpenShell é o único gravador de IFC e virou dependência obrigatória.
 # O extra continua aceito para não quebrar instalações com "[ifc]".
 ifc = []
+
+[tool.setuptools.package-data]
+compatibilizabim_core = ["ifc/*.ids"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src", "../cbim-sdk/python/src"]

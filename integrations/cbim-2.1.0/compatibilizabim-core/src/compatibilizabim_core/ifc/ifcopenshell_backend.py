@@ -21,6 +21,8 @@ from cbim_sdk.models import (
     Beam, Column, Door, Equipment, Fitting, Furniture, Pipe, SanitaryTerminal, Slab, Stair, Wall, Window,
 )
 
+from .details import FITTING_TYPES, SYSTEM_TYPES, DetailWriter
+
 IFCOPENSHELL_UNAVAILABLE_MESSAGE = (
     'O IfcOpenShell não está disponível, então nenhum IFC foi gravado. '
     'No aplicativo instalado, reinstale o CompatibilizaBIM Studio. '
@@ -162,6 +164,8 @@ class _ModelWriter:
         self.project = project
         self.model = ifcopenshell.file(schema='IFC4')
         self.new = self.model.create_entity
+        # (elemento, produto, (início, fim)) na ordem em que saem, para tipos, materiais e portas.
+        self.records: list[tuple[Any, Any, tuple]] = []
         self.pipes_by_id = {e.id: e for e in project.elements if isinstance(e, Pipe)}
 
     # -- blocos básicos -------------------------------------------------
@@ -301,14 +305,14 @@ class _ModelWriter:
         for system in project.systems:
             entity = self.new(
                 'IfcDistributionSystem', _guid(system.id), self.owner, system.name,
-                system.classification or system.discipline, PredefinedType='NOTDEFINED')
+                system.classification or system.discipline, PredefinedType=SYSTEM_TYPES.get(system.classification or '', 'NOTDEFINED'))
             self.systems[system.id] = entity
             self._attach_properties(
                 entity, system.id, {'Discipline': system.discipline, 'Classification': system.classification or ''},
                 name='CompatibilizaBIM_System')
 
     # -- elementos -------------------------------------------------------
-    def _add_product(self, e, seed: str, name: str, origin, solids, *, angle=0., props=None, quantities=None, **attributes):
+    def _add_product(self, e, seed: str, name: str, origin, solids, *, angle=0., props=None, quantities=None, end=None, **attributes):
         """Cria o produto no pavimento dele, preservando as coordenadas do CBIM."""
         key = e.storey_id if e.storey_id in self.storeys else self.first_storey
         storey, storey_z = self.storeys[key]
@@ -324,6 +328,7 @@ class _ModelWriter:
         self._attach_properties(product, seed, _properties(e) | (props or {}))
         self._attach_quantities(product, seed, quantities or {})
         self.contained[key].append(product)
+        self.records.append((e, product, (origin, end)))
         if getattr(e, 'system_id', None) in self.systems:
             self.members[e.system_id].append(product)
 
@@ -338,7 +343,7 @@ class _ModelWriter:
             length = math.dist(a, b)
             self._add_product(
                 e, f'{e.id}:{index}', f'{e.name or e.id}:{index}', a, [self._cylinder(direction, length, e.diameter or PLACEHOLDER_DIAMETER_M)],
-                props={'SegmentIndex': index, 'SegmentLength': length}, PredefinedType='RIGIDSEGMENT',
+                props={'SegmentIndex': index, 'SegmentLength': length}, end=b, PredefinedType='RIGIDSEGMENT',
                 quantities={'Length': ('length', length)} | ({
                     'OuterDiameter': ('length', e.diameter), 'CrossSectionArea': ('area', area),
                     'NetVolume': ('volume', area * length)} if e.diameter else {}))
@@ -392,7 +397,7 @@ class _ModelWriter:
                 e, e.id, name, _xyz(e.position),
                 [self._cylinder(direction, arm, diameter) for direction in _fitting_directions(e, self.pipes_by_id)],
                 quantities=({'OuterDiameter': ('length', diameter)} if e.nominal_diameter else {}) | {'Count': ('count', 1)},
-                PredefinedType='NOTDEFINED')
+                PredefinedType=FITTING_TYPES.get(e.fitting_type, 'NOTDEFINED'))
         elif isinstance(e, (SanitaryTerminal, Furniture)):
             attributes = (
                 {'PredefinedType': _TERMINAL_TYPES.get(e.terminal_type, 'NOTDEFINED')} if isinstance(e, SanitaryTerminal)
@@ -402,6 +407,13 @@ class _ModelWriter:
                 self._box(e.width, e.depth, e.height), angle=math.radians(e.rotation_deg),
                 quantities={'Width': ('length', e.width), 'Depth': ('length', e.depth), 'Height': ('length', e.height)}, **attributes)
         elif isinstance(e, Equipment):
+            if e.properties.get('network_box'):
+                # Largura e comprimento vêm do bloco; a profundidade não está no desenho.
+                self._add_product(
+                    e, e.id, e.name or e.equipment_type, _xyz(e.position),
+                    self._box(float(e.properties.get('footprint_x_m') or .2), float(e.properties.get('footprint_y_m') or .2), .2),
+                    props={'HeightIsPlaceholder': True}, PredefinedType='INSPECTIONCHAMBER')
+                return
             attributes = (
                 {'PredefinedType': 'NOTDEFINED'} if IfcOpenShellBridge.class_for(e) == 'IfcValve'
                 else {'PredefinedType': 'USERDEFINED', 'ObjectType': e.equipment_type})
@@ -423,6 +435,7 @@ class _ModelWriter:
             self.new('IfcRelContainedInSpatialStructure', _guid(seed), self.owner, None, None, products, self.storeys[key][0])
         for system_id, products in self.members.items():
             self.new('IfcRelAssignsToGroup', _guid(system_id + ':members'), self.owner, None, None, products, None, self.systems[system_id])
+        self.details = DetailWriter(self).write()
         return self.model
 
 
@@ -435,6 +448,8 @@ class IfcOpenShellBridge:
     @staticmethod
     def class_for(element) -> str:
         if isinstance(element, Equipment):
+            if element.properties.get('network_box'):
+                return 'IfcDistributionChamberElement'
             label = f'{element.name or ""} {element.equipment_type}'.upper()
             if any(token in label for token in ('REGISTRO', 'VALVE', 'VALVULA', 'VÁLVULA')):
                 return 'IfcValve'

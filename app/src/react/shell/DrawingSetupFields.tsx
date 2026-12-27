@@ -1,8 +1,8 @@
 import React from 'react';
-import {LAYER_USES,defaultUseLabel,layerContents,previewShape} from '../../../../src/bim/drawingSetup.js';
+import {COMMON_MATERIALS,LAYER_USES,materialUses,defaultUseLabel,layerContents,previewShape} from '../../../../src/bim/drawingSetup.js';
 
 type Storey={area:number[]|null;title:string;use:boolean;name:string;elevation:string;height:string;x:string;y:string};
-export type SetupState={layers:Record<string,string>;storeys:Storey[];office:string};
+export type SetupState={layers:Record<string,string>;storeys:Storey[];materials:Record<string,string>;office:string};
 type Props={survey:any;state:SetupState;onChange:(state:SetupState)=>void};
 
 function LayerTable({rows,state,onChange}:{rows:any[];state:SetupState;onChange:Props['onChange']}){
@@ -27,6 +27,11 @@ export function DrawingSetupFields({survey,state,onChange}:Props){
       {known.length>0&&<details><summary>Camadas que o programa já conhece: {known.length}</summary><LayerTable rows={known} state={state} onChange={onChange}/></details>}
       <label>Guardar como padrão do escritório<input maxLength={80} list="cbim-offices" value={state.office} placeholder="Opcional: nome do escritório" onChange={e=>onChange({...state,office:e.target.value})}/></label>
       <datalist id="cbim-offices">{(survey.offices||[]).map((name:string)=><option key={name} value={name}/>)}</datalist>
+    </fieldset>
+    <fieldset><legend>Materiais</legend>
+      <p>O material escrito no desenho vale mais. O que ficar em branco sai do IFC sem material e aparece na lista de pendências.</p>
+      <div className="cbim-react-form-grid">{materialUses(survey,state.layers).map(([use,label])=><label key={use}>{label}<input list="cbim-materials" maxLength={120} value={state.materials[use]||''} onChange={e=>onChange({...state,materials:{...state.materials,[use]:e.target.value}})}/></label>)}</div>
+      <datalist id="cbim-materials">{COMMON_MATERIALS.map(name=><option key={name} value={name}/>)}</datalist>
     </fieldset>
     <fieldset><legend>Pavimentos</legend>
       {several&&<p>O desenho tem {survey.areas.length} partes separadas. Marque as que são pavimentos; o resto não é convertido. Sem nenhuma marcada, o desenho inteiro entra.</p>}

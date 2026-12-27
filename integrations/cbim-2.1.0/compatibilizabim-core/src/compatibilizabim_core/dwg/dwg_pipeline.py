@@ -5,7 +5,8 @@ from pydantic import BaseModel,ConfigDict
 from .native_xref import DWGNativeXrefResolver
 from ..pipeline import CADToCBIMPipeline
 from ..ifc import IFCBridge
-from ..layers import DrawingSetup,DrawingSurvey,apply_setup,survey_drawing
+from ..ifc.requirements import RequirementReport,check_requirements
+from ..layers import DrawingSetup,DrawingSurvey,apply_materials,apply_setup,survey_drawing
 from ..runtime_metrics import rss_mb
 from ..cad.scale import ScaleAssessment,ScaleConfirmation,ScaleNotConfirmed,assess_scale,confirm_scale
 
@@ -21,6 +22,7 @@ class DWGPipelineResult(BaseModel):
     timings:dict[str,float]={}
     scale:ScaleAssessment|None=None
     survey:DrawingSurvey|None=None
+    requirements:RequirementReport|None=None
 
 class DWGToCBIMPipeline:
     def __init__(self, importer, *, cad_pipeline=None, ifc_bridge=None):
@@ -30,7 +32,7 @@ class DWGToCBIMPipeline:
         mem=rss_mb()
         if mem is not None:detail.setdefault('rss_mb',mem)
         if progress: progress(stage,status,elapsed,detail)
-    def run(self,source:str|Path,*,resolve_xrefs:bool=True,export_ifc:str|Path|None=None,progress=None,scale_confirmation:ScaleConfirmation|None=None,require_scale_confirmation:bool=False,setup:DrawingSetup|None=None,office_profiles=None,**kwargs):
+    def run(self,source:str|Path,*,resolve_xrefs:bool=True,export_ifc:str|Path|None=None,progress=None,scale_confirmation:ScaleConfirmation|None=None,require_scale_confirmation:bool=False,setup:DrawingSetup|None=None,office_profiles=None,ids_path=None,**kwargs):
         source=Path(source); timings={}
         if export_ifc is not None:self.ifc_bridge.require_available()
         t=perf_counter();self._emit(progress,'dwg_import','start');base=self.importer.read_result(source);timings['dwg_import']=perf_counter()-t;self._emit(progress,'dwg_import','done',timings['dwg_import'],entities=len(base.document.entities),coverage=getattr(base.diagnostics,'coverage',None))
@@ -53,7 +55,8 @@ class DWGToCBIMPipeline:
             if status=='done' and elapsed is not None: stage_times[stage]=elapsed
             self._emit(progress,stage,status,elapsed,**detail)
         cad,topo,project=self.cad_pipeline.run(document,progress=cad_progress,**kwargs);timings.update(stage_times)
-        ifc_path=None; sanity=None
+        if setup is not None:project=apply_materials(project,setup)
+        ifc_path=None; sanity=None; requirements=None
         if export_ifc is not None:
             t=perf_counter();self._emit(progress,'ifc_export','start');target=self.ifc_bridge.export(project,export_ifc); ifc_path=str(target); sanity=self.ifc_bridge.sanity_check(target)
             try:
@@ -61,5 +64,6 @@ class DWGToCBIMPipeline:
                 if ios.get('available'): sanity={**sanity,'ifcopenshell_valid':ios.get('valid'),'ifcopenshell_issues':len(ios.get('issues',[]))}
             except Exception as exc:
                 sanity={**(sanity or {}),'ifcopenshell_validation_error':str(exc)}
+            requirements=check_requirements(target,ids_path)
             timings['ifc_export']=perf_counter()-t;self._emit(progress,'ifc_export','done',timings['ifc_export'],entity_count=(sanity or {}).get('entity_count',0),ifcopenshell_valid=(sanity or {}).get('ifcopenshell_valid'))
-        return DWGPipelineResult(diagnostics=base.diagnostics,xref_missing=missing,canonical_document=cad,topology=topo,project=project,ifc_path=ifc_path,ifc_sanity=sanity,timings=timings,scale=scale,survey=survey)
+        return DWGPipelineResult(diagnostics=base.diagnostics,xref_missing=missing,canonical_document=cad,topology=topo,project=project,ifc_path=ifc_path,ifc_sanity=sanity,timings=timings,scale=scale,survey=survey,requirements=requirements)

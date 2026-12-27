@@ -1,0 +1,108 @@
+<?xml version='1.0' encoding='utf-8'?>
+<ids xmlns="http://standards.buildingsmart.org/IDS" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://standards.buildingsmart.org/IDS http://standards.buildingsmart.org/IDS/1.0/ids.xsd">
+    <info>
+        <title>Requisitos mínimos do CompatibilizaBIM</title>
+        <version>1.0</version>
+        <description>O que um modelo de instalações precisa trazer para compatibilizar e orçar.</description>
+        <purpose>Conferência da exportação</purpose>
+    </info>
+    <specifications>
+        <specification name="Tubos e conexões com sistema" ifcVersion="IFC4" description="Cada tubo e conexão pertence a um sistema.">
+            <applicability minOccurs="0" maxOccurs="unbounded">
+                <entity>
+                    <name>
+                        <xs:restriction base="xs:string">
+                            <xs:enumeration value="IFCPIPESEGMENT" />
+                            <xs:enumeration value="IFCPIPEFITTING" />
+                        </xs:restriction>
+                    </name>
+                </entity>
+            </applicability>
+            <requirements>
+                <partOf relation="IFCRELASSIGNSTOGROUP" cardinality="required">
+                    <entity>
+                        <name>
+                            <simpleValue>IFCDISTRIBUTIONSYSTEM</simpleValue>
+                        </name>
+                    </entity>
+                </partOf>
+            </requirements>
+        </specification>
+        <specification name="Tubos com bitola" ifcVersion="IFC4" description="A bitola está escrita no desenho ou foi confirmada por uma pessoa.">
+            <applicability minOccurs="0" maxOccurs="unbounded">
+                <entity>
+                    <name>
+                        <simpleValue>IFCPIPESEGMENT</simpleValue>
+                    </name>
+                </entity>
+            </applicability>
+            <requirements>
+                <property cardinality="required">
+                    <propertySet>
+                        <simpleValue>CompatibilizaBIM</simpleValue>
+                    </propertySet>
+                    <baseName>
+                        <simpleValue>NominalDiameter</simpleValue>
+                    </baseName>
+                </property>
+            </requirements>
+        </specification>
+        <specification name="Tubos e conexões com material" ifcVersion="IFC4" description="O material está escrito no desenho ou foi informado por uma pessoa.">
+            <applicability minOccurs="0" maxOccurs="unbounded">
+                <entity>
+                    <name>
+                        <xs:restriction base="xs:string">
+                            <xs:enumeration value="IFCPIPESEGMENT" />
+                            <xs:enumeration value="IFCPIPEFITTING" />
+                        </xs:restriction>
+                    </name>
+                </entity>
+            </applicability>
+            <requirements>
+                <material cardinality="required" />
+            </requirements>
+        </specification>
+        <specification name="Conexões identificadas" ifcVersion="IFC4" description="A conexão tem um tipo conhecido, como joelho ou tê.">
+            <applicability minOccurs="0" maxOccurs="unbounded">
+                <entity>
+                    <name>
+                        <simpleValue>IFCPIPEFITTING</simpleValue>
+                    </name>
+                </entity>
+            </applicability>
+            <requirements>
+                <attribute cardinality="required">
+                    <name>
+                        <simpleValue>PredefinedType</simpleValue>
+                    </name>
+                    <value>
+                        <xs:restriction base="xs:string">
+                            <xs:enumeration value="BEND" />
+                            <xs:enumeration value="JUNCTION" />
+                            <xs:enumeration value="TRANSITION" />
+                            <xs:enumeration value="CONNECTOR" />
+                            <xs:enumeration value="OBSTRUCTION" />
+                        </xs:restriction>
+                    </value>
+                </attribute>
+            </requirements>
+        </specification>
+        <specification name="Paredes, pilares, vigas e lajes com material" ifcVersion="IFC4" description="O material foi informado por uma pessoa.">
+            <applicability minOccurs="0" maxOccurs="unbounded">
+                <entity>
+                    <name>
+                        <xs:restriction base="xs:string">
+                            <xs:enumeration value="IFCWALL" />
+                            <xs:enumeration value="IFCCOLUMN" />
+                            <xs:enumeration value="IFCBEAM" />
+                            <xs:enumeration value="IFCSLAB" />
+                        </xs:restriction>
+                    </name>
+                </entity>
+            </applicability>
+            <requirements>
+                <material cardinality="required" />
+            </requirements>
+        </specification>
+    </specifications>
+</ids>

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {initialSetup,setupRequest,layerContents,defaultUseLabel,previewShape} from '../src/bim/drawingSetup.js';
+import {initialSetup,materialUses,setupRequest,layerContents,defaultUseLabel,previewShape} from '../src/bim/drawingSetup.js';
 import {conversionSummary} from '../src/bim/conversionReport.js';
 
 const survey={offices:[],layers:[{name:'A',current:null,suggested:'cold_water'},{name:'B',current:'wall',suggested:'wall'},{name:'C',current:null,suggested:null}],
@@ -51,4 +51,18 @@ test('relatório mostra pavimentos, quem confirmou e pontos nas unidades do CAD'
   assert.ok(lines.includes('Pavimentos: Térreo (0 m, 5 elementos); 1º (3,1 m, 7 elementos)'));
   assert.ok(lines.includes('Objetos fora das áreas dos pavimentos, não convertidos: 12'));
   assert.match(networks[0].breaks[0].text,/^x 1\.500 · y 2\.000/);
+});
+test('material só é perguntado para o que o desenho tem, e em branco não vai',()=>{
+  const survey={layers:[{name:'A',current:null},{name:'B',current:'wall'},{name:'C',current:'annotation'}]};
+  assert.deepEqual(materialUses(survey,{A:'sanitary'}).map(([use])=>use),['sanitary','wall']);
+  const state=initialSetup(survey);state.materials={sanitary:' PVC ',wall:' '};
+  assert.deepEqual(setupRequest(state,'V').value.materials,{sanitary:'PVC'});
+});
+test('requisitos mostram o que passou, falhou e não se aplica',()=>{
+  const {requirements}=conversionSummary({requirements:{source:'cliente.ids',title:null,results:[
+    {name:'A',status:'passed',applicable:3,passed:3,failure_count:0,failures:[]},{name:'B',status:'not_applicable',applicable:0,passed:0,failure_count:0,failures:[]},
+    {name:'C',status:'failed',applicable:4,passed:1,failure_count:3,failures:[{global_id:'g',name:null,reason:'Sem material informado'}]}]}});
+  assert.deepEqual(requirements.rows.map(r=>r.text),['A: atendido em 3','B: nenhuma peça neste modelo','C: 3 de 4 não atendem']);
+  assert.deepEqual([requirements.title,requirements.rows[2].failures[0],requirements.rows[2].hidden],['cliente.ids','g: Sem material informado',2]);
+  assert.equal(conversionSummary({requirements:{source:'x',error:'ilegível'}}).requirements.error,'ilegível');
 });

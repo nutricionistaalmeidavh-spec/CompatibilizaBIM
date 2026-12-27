@@ -29,6 +29,7 @@ def add_scale_arguments(p,metavar):
 
 def add_setup_arguments(p,metavar):
     p.add_argument('--setup',action='append',default=[],metavar=metavar,help='JSON com o papel das camadas e os pavimentos confirmados por uma pessoa')
+    p.add_argument('--ids',type=Path,help='requisitos do cliente em IDS; sem ele, confere os requisitos mínimos do programa')
     p.add_argument('--office-profiles',type=Path,help='pasta com os perfis de camadas dos escritórios, usados só para sugerir')
 
 def load_setup(path,office_profiles=None)->DrawingSetup:
@@ -92,7 +93,7 @@ def main(argv=None):
     importer=DWGImporter(provider);thresholds=ValidationThresholds(min_import_coverage=args.min_import_coverage,min_recognition_rate=args.min_recognition_rate,min_mean_confidence=args.min_confidence,require_scale_confirmation=True);cases=[]
     for d,path in selected:
         if not path.exists(): print(f'missing: {path}',file=sys.stderr);return 2
-        cases.append(ValidationCase(name=f'{d}-{path.stem}',discipline=d,source_path=str(path),evidence_kind='real_project',thresholds=thresholds,resolve_xrefs=not args.no_xref,scale_confirmation=confirmations.get(d),setup=setups.get(d)))
+        cases.append(ValidationCase(name=f'{d}-{path.stem}',discipline=d,source_path=str(path),evidence_kind='real_project',thresholds=thresholds,resolve_xrefs=not args.no_xref,scale_confirmation=confirmations.get(d),setup=setups.get(d),ids_path=str(args.ids) if args.ids else None))
     def progress(stage,status,elapsed,detail):
         _print_progress(stage,status,elapsed,detail,quiet=args.quiet_progress)
     batch=RealDWGValidationRunner(importer,output_dir=args.output,progress=progress,project_datum_elevation_m=args.project_datum_elevation_m,allow_unconfirmed_scale=args.allow_unconfirmed_scale,office_profiles=load_office_profiles(args.office_profiles)).run_batch(cases,federate=True)

@@ -4,6 +4,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from ..connectivity.engine import NetworkSummary
 from ..layers.setup import DrawingSetup
+from ..ifc.requirements import RequirementReport
 from ..cad.scale import ScaleAssessment, ScaleConfirmation
 
 Discipline = Literal['architecture','structure','hydraulic','fire']
@@ -32,6 +33,7 @@ class ValidationCase(ValidationModel):
     resolve_xrefs: bool = True
     scale_confirmation: ScaleConfirmation | None = None
     setup: DrawingSetup | None = None
+    ids_path: str | None = None
 
 class StoreySummary(ValidationModel):
     name: str
@@ -101,6 +103,8 @@ class DisciplineValidationReport(ValidationModel):
     pipes_without_diameter_by_layer: dict[str,int] = Field(default_factory=dict)
     networks: list[NetworkSummary] = Field(default_factory=list)
     scale: ScaleAssessment | None = None
+    # Requisitos do cliente (IDS) ou os mínimos do programa. Não mudam o "passed": são lista de pendências.
+    requirements: RequirementReport | None = None
     # Camadas e pavimentos confirmados na tela.
     setup_confirmed_by: str | None = None
     setup_layer_count: int = 0

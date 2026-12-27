@@ -78,11 +78,11 @@ test('camadas e pavimentos confirmados vão ao motor num arquivo do job', async 
     input: { name: 'rede.dxf', discipline: 'hydraulic', base64: 'QUJDRA==', drawingSetup }, documentsDir, runProcess,
     appSourceDir: path.resolve(__dirname, '..', 'app'), resourcesDir: ''
   });
-  const result = await convert({ confirmedBy: ' Ana ', office: '', layers: { A: 'wall' }, storeys: [{ name: 'Térreo', elevationM: 0, heightM: 3, area: [0, 0, 1, 1], commonPoint: null }] });
+  const result = await convert({ confirmedBy: ' Ana ', office: '', layers: { A: 'wall' }, storeys: [{ name: 'Térreo', elevationM: 0, heightM: 3, area: [0, 0, 1, 1], commonPoint: null }], materials: { cold_water: 'PVC' } });
   assert.equal(result.survey.layers[0].name, 'A');
   assert.equal(args[args.indexOf('--office-profiles') + 1], path.join(documentsDir, 'Engenharia360', 'CBIM', 'perfis'));
   assert.deepEqual(JSON.parse(fs.readFileSync(args[args.indexOf('--setup') + 1], 'utf8')), { confirmed_by: 'Ana', office: null, layers: { A: 'wall' },
-    storeys: [{ name: 'Térreo', elevation_m: 0, height_m: 3, area: [0, 0, 1, 1], common_point: null }] });
+    storeys: [{ name: 'Térreo', elevation_m: 0, height_m: 3, area: [0, 0, 1, 1], common_point: null }], materials: { cold_water: 'PVC' } });
   await convert();
   assert.ok(!args.includes('--setup'));
   await assert.rejects(convert({ confirmedBy: '' }), /quem conferiu as camadas/);

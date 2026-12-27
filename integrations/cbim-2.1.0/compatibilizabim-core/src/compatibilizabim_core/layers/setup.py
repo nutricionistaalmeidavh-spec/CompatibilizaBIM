@@ -10,6 +10,7 @@ import unicodedata
 from pathlib import Path
 from typing import Literal
 
+from cbim_sdk import CBIMProject
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from ..cad.model import CadDocument
@@ -45,6 +46,8 @@ class DrawingSetup(SetupModel):
     office: str | None = Field(default=None, max_length=80)
     layers: dict[str, LayerUse] = Field(default_factory=dict)
     storeys: list[SetupArea] = Field(default_factory=list)
+    # Material por sistema ou por tipo de elemento. O que está escrito no desenho vale mais.
+    materials: dict[LayerUse, str] = Field(default_factory=dict)
 
     @model_validator(mode='after')
     def _storeys_are_distinct(self):
@@ -74,6 +77,19 @@ class DrawingSetup(SetupModel):
     def warnings(self) -> list[str]:
         missing = [s.name for s in self.storeys if s.common_point is None] if len(self.storeys) > 1 else []
         return [f'Sem ponto comum em {", ".join(missing)}: esses pavimentos ficaram lado a lado, como no desenho'] if missing else []
+
+
+def apply_materials(project: CBIMProject, setup: DrawingSetup) -> CBIMProject:
+    chosen = {use: name.strip()[:120] for use, name in setup.materials.items() if name.strip()}
+    if not chosen:
+        return project
+    result = project.model_copy(deep=True)
+    systems = {s.id: s.classification for s in result.systems}
+    for element in result.elements:
+        name = chosen.get(systems.get(getattr(element, 'system_id', None)) if element.type in {'pipe', 'fitting'} else element.type)
+        if name:
+            element.properties = {**element.properties, 'confirmed_material': name, 'confirmed_material_by': setup.confirmed_by}
+    return result
 
 
 def _rule(layer: str, use: LayerUse) -> CadRule:
