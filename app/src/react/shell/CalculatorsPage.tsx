@@ -2,6 +2,8 @@
 import React from 'react';
 import {ModuleHero,ModuleKpis,ModuleSearch} from './EngineeringModuleLayout';
 import { CalculationStudy } from './CalculationStudy';
+import { SecondOpinion } from './SecondOpinion';
+import { linhasDaSegundaConta } from '../../../../src/validation/concreteSecondOpinion.js';
 import { MathWorkbench } from './MathWorkbench';
 import { EngineeringAlternativesPanel } from './EngineeringAlternativesPanel';
 import { BimStudyLink, BimStudiesHistory } from './BimStudyLink';
@@ -65,6 +67,7 @@ export function CalculatorsPage({db, obraId, studyId, onSelectStudy, onSaved}:{d
         saveFile('calculo-'+calculator+'.pdf',gerarPdfRelatorio('Cálculo - '+entry.label,{
           Entradas:textLines(result.inputs),Resultados:textLines(result.output?.resultados||result.output),
           Validação:[result.validation.ok?'Verificação matemática parcial aprovada':'Divergência matemática; não usar',...(result.validation.errors||[]),...(result.validation.avisos||[])],
+          ...(result.second?{'Segunda conta (Eurocode 2)':[...linhasDaSegundaConta(result.second.answers).map((r:any)=>r.label+': calculadora '+r.calculadora+', segunda conta '+r.segunda+', diferença '+r.diferenca+'. '+r.texto),...Object.values(result.second.sources) as string[]]}:{}),
           Norma:[result.output?.metadados?.normaDeclarada||'Não declarada']
         }),'application/pdf');
       }
@@ -77,7 +80,7 @@ export function CalculatorsPage({db, obraId, studyId, onSelectStudy, onSaved}:{d
   const save=()=>{
     if (!obraId || !result?.validation?.ok) return;
     try {
-      salvarCalculo(db,obraId,{tipo:calculator,titulo:entry.label,entradas:result.inputs,resultados:{...result.output,validacao:result.validation},norma:result.output?.metadados?.normaDeclarada});
+      salvarCalculo(db,obraId,{tipo:calculator,titulo:entry.label,entradas:result.inputs,resultados:{...result.output,validacao:result.validation,...(result.second?{segundaConta:result.second}:{})},norma:result.output?.metadados?.normaDeclarada});
       onSaved();setError('Memória de cálculo preliminar salva com a evidência matemática e ressalvas normativas.');
     } catch(e:any){setError(e.message);}
   };
@@ -113,6 +116,7 @@ export function CalculatorsPage({db, obraId, studyId, onSelectStudy, onSaved}:{d
       {!result.validation.ok&&<p role="alert">{(result.validation.errors||[]).join('; ')}</p>}
       <p role="status">Oráculo: {result.validation.metodo}. {result.validation.verificacoes.length} teste(s) independente(s) · Estado normativo: {result.validation.normaPendente?'Revisão obrigatória':'Perfil declarado; revisão técnica obrigatória'}.</p>
       <p className="studio-muted">{(result.validation.avisos||[]).join(' ')}</p>
+      <SecondOpinion calculator={calculator} output={result.output} onAnswer={second=>setResult((r:any)=>r?{...r,second}:r)}/>
 <CalculationStudy key={calculator} calculator={calculator} entry={entry} result={result}/>
       {!result.validation.ok?<p className="cbim-react-error">Engenharia assistida indisponível: corrija os resultados rejeitados pelo verificador.</p>:calculator==='orcamentoCronograma'
         ?<p className="studio-muted">O dimensionamento inverso não é aplicável ao cronograma composto: períodos e etapas exigem um solucionador específico.</p>

@@ -676,3 +676,6 @@ body{background:var(--cbim-page)}
 .cbim-frame line.moved{stroke:#c0392b;stroke-width:1.5;stroke-dasharray:6 4;pointer-events:none}
 .cbim-frame .support path{fill:#fff;stroke:#17304a;stroke-width:2}
 .cbim-frame .support.fixed path{fill:#17304a}
+.cbim-second-opinion{margin:12px 0;padding:12px 14px;border:1px solid #d5dde6;border-radius:8px}
+.cbim-second-opinion .differ td strong{color:#b02a1c}
+.cbim-second-opinion .agree td strong{color:#1b7a43}

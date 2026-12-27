@@ -31,6 +31,8 @@ try {
   python -m pip install -e $core
   # Sem as dependências: a lista do IfcTester traz o bcf-client, publicado como GPL.
   python -m pip install --no-deps 'ifctester==0.8.5'
+  # Sem as dependências: o MeshPy que ele pede traz código AGPL e código que proíbe uso comercial.
+  python -m pip install --no-deps 'structuralcodes==0.8.0'
   Assert-Exit 'CBIM Core com IfcOpenShell'
   python -m pip install -r (Join-Path $root 'modules\compatibilizabim-requirements.txt')
   Assert-Exit 'Dependências IFC do visualizador'
@@ -59,7 +61,7 @@ try {
     '--hidden-import', 'trimesh', '--hidden-import', 'networkx',
     '--collect-all', 'ifcopenshell', '--collect-all', 'shapely', '--collect-all', 'rapidfuzz',
     '--collect-all', 'ifctester', '--collect-all', 'xmlschema', '--collect-all', 'elementpath', '--collect-data', 'compatibilizabim_core',
-    '--collect-all', 'wntr', '--collect-all', 'typst', '--collect-submodules', 'Pynite', '--copy-metadata', 'PyNiteFEA',
+    '--collect-all', 'wntr', '--collect-all', 'typst', '--collect-submodules', 'Pynite', '--copy-metadata', 'PyNiteFEA', '--copy-metadata', 'structuralcodes', '--exclude-module', 'meshpy',
     '--collect-all', 'ezdxf', '--collect-all', 'cryptography',
     '--collect-all', 'pydantic', '--collect-all', 'sympy', '--collect-all', 'mpmath', $script
   )
@@ -75,6 +77,8 @@ try {
   if ($calc.pdf_bytes -lt 1000 -or $calc.check_difference_mca -gt 0.05) { throw 'O cálculo de água não fechou no runtime' }
   & $runtimeExe frame --self-test
   Assert-Exit 'Pórtico de teste no runtime'
+  & $runtimeExe concrete --self-test
+  Assert-Exit 'Segunda conta de concreto no runtime'
   if ($calc.commit -ne $commit) { throw 'A memória não mostra o commit desta montagem' }
 
   if ($IssuerPublicKeyPath) {

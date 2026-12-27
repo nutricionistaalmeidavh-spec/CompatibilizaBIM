@@ -21,7 +21,7 @@ if (trustedApp) {
       previewComplete: () => ipcRenderer.invoke('engineering-backup:preview'),
       restoreComplete: (file) => ipcRenderer.invoke('engineering-backup:restore',file)
     },
-    math: { calculate: (request) => ipcRenderer.invoke('math:calculate', request) },
+    math: { calculate: (request) => ipcRenderer.invoke('math:calculate', request), concrete: (cases) => ipcRenderer.invoke('math:concrete', cases) },
     bim: {
       p2: (request) => ipcRenderer.invoke('bim:p2', request),
       generateViewerBase64: (files) => ipcRenderer.invoke('bim:generate-viewer-base64', files),
