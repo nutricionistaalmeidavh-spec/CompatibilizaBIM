@@ -2,6 +2,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pydantic import BaseModel,ConfigDict,Field
 from cbim_sdk import CBIMProject
+from .review import HIGH_CONFIDENCE_ACTION
 
 class IntelligenceModel(BaseModel): model_config=ConfigDict(extra='forbid')
 class Evidence(IntelligenceModel):
@@ -40,13 +41,13 @@ class RecognitionIntelligence:
                 score+=self.config.catalog_weight;ev.append(Evidence(name='catalog_correspondence',weight=self.config.catalog_weight,detail=f'neutral catalog correspondence score {catalog_score:.2f}'))
             calibrated=max(self.config.low_confidence_floor,min(score,.995))
             requires_review=bool(e.properties.get('requires_review'))
-            action='auto_confirm_candidate' if calibrated>=.97 and len(ev)>=2 and not requires_review else 'review' if calibrated<.70 or requires_review else 'keep'
+            action=HIGH_CONFIDENCE_ACTION if calibrated>=.97 and len(ev)>=2 and not requires_review else 'review' if calibrated<.70 or requires_review else 'keep'
             decisions.append(IntelligenceDecision(element_id=e.id,original_confidence=e.confidence,calibrated_confidence=round(calibrated,4),evidence=ev,action=action))
         return decisions
     def apply(self,project:CBIMProject)->CBIMProject:
         p=project.model_copy(deep=True); decisions={d.element_id:d for d in self.evaluate(p)}
         for e in p.elements:
+            # A nota orienta a revisão; ela nunca marca uma peça como conferida.
             d=decisions[e.id];e.confidence=d.calibrated_confidence;e.properties['intelligence_action']=d.action;e.properties['intelligence_evidence_count']=len(d.evidence)
-            if d.action=='auto_confirm_candidate': e.review_state='confirmed'
-        p.metadata['recognition_intelligence']='deterministic_evidence_v2'
+        p.metadata['recognition_intelligence']='deterministic_evidence_v3'
         return CBIMProject.model_validate(p.model_dump(exclude_computed_fields=True))

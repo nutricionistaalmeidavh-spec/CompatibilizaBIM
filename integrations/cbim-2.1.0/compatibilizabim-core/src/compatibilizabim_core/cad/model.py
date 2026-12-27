@@ -78,6 +78,16 @@ CadEntity = Annotated[
 ]
 
 
+class CadDimension(CadModel):
+    """Cota do desenho: o que está escrito e quanto a geometria mede. Não vira elemento."""
+    id: str
+    layer: str = "0"
+    text: str
+    measured_m: float = Field(gt=0)
+    start: CadPoint | None = None
+    end: CadPoint | None = None
+
+
 class CadBlock(CadModel):
     name: str
     base_point: CadPoint = Field(default_factory=lambda: CadPoint(x=0, y=0, z=0))
@@ -92,4 +102,5 @@ class CadDocument(CadModel):
     entities: list[CadEntity] = Field(default_factory=list)
     blocks: dict[str, CadBlock] = Field(default_factory=dict)
     layers: list[str] = Field(default_factory=list)
+    dimensions: list[CadDimension] = Field(default_factory=list)
     metadata: dict[str, str | int | float | bool | None] = Field(default_factory=dict)

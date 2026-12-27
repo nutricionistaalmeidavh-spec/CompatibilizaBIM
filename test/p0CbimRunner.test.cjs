@@ -43,3 +43,24 @@ test('sem IfcOpenShell a conversão para e mostra a mensagem do motor', async t 
   assert.equal(commands.length, 1);
   assert.ok(!commands[0].includes('--ifc-backend'));
 });
+test('sem medida conferida devolve a avaliação da escala e repassa a confirmação', async t => {
+  const documentsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cbim-escala-'));
+  t.after(() => fs.rmSync(documentsDir, { recursive: true, force: true }));
+  const commands = [];
+  const runProcess = async (program, args) => {
+    commands.push(args);
+    fs.writeFileSync(path.join(args[args.indexOf('--output') + 1], 'hydraulic-rede.scale.json'), '{"status":"suspect","reasons":["x"]}');
+    return { code: 5, stdout: '', stderr: '' };
+  };
+  const convert = extra => convertDwg({
+    input: { name: 'rede.dxf', discipline: 'hydraulic', base64: 'QUJDRA==', ...extra }, documentsDir, runProcess,
+    appSourceDir: path.resolve(__dirname, '..', 'app'), resourcesDir: ''
+  });
+  assert.equal((await convert()).scalePending.status, 'suspect');
+  assert.ok(!commands[0].includes('--confirm-scale'));
+  await convert({ scaleConfirmation: { drawingUnits: 205, realM: 5.125, confirmedBy: 'Victor' } });
+  const at = commands[1].indexOf('--confirm-scale');
+  assert.deepEqual(commands[1].slice(at, at + 4), ['--confirm-scale', '205:5.125', '--scale-confirmed-by', 'Victor']);
+  for (const scaleConfirmation of [{ drawingUnits: 0, realM: 1, confirmedBy: 'x' }, { drawingUnits: 1, realM: 1, confirmedBy: ' ' }])
+    await assert.rejects(convert({ scaleConfirmation }), TypeError);
+});

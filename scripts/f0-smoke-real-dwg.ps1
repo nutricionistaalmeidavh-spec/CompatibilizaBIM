@@ -24,7 +24,13 @@ foreach($case in $cases) {
   $out=Join-Path $dest $case.name
   New-Item -Force -ItemType Directory -Path $out | Out-Null
   Write-Host "Executando ACadSharp/CBIM/IFC: $($case.name)"
-  & $runtime validate-dwg "--$($case.discipline)" $file --output $out --bridge-exe $bridge
+  # Sem medida conferida por uma pessoa, a conversão tem de parar com código 5 e não gravar IFC.
+  $gate=Join-Path $out 'sem-medida'
+  & $runtime validate-dwg "--$($case.discipline)" $file --output $gate --bridge-exe $bridge | Out-Null
+  if ($LASTEXITCODE -ne 5) {throw "A trava de escala não parou $($case.name) (exit $LASTEXITCODE)"}
+  if (@(Get-ChildItem -LiteralPath $gate -Filter '*.ifc' -File).Count) {throw "IFC gravado sem medida conferida: $($case.name)"}
+  # O teste técnico segue sem medida; o relatório sai reprovado em scale_unconfirmed.
+  & $runtime validate-dwg "--$($case.discipline)" $file --output $out --bridge-exe $bridge --allow-unconfirmed-scale
   $code=$LASTEXITCODE
   if ($code -gt 1) { throw "Falha de infraestrutura/runtime para $($case.name) (exit $code)" }
   $batchFile=Join-Path $out 'validation-batch.json'
@@ -36,6 +42,8 @@ foreach($case in $cases) {
   if (-not $report.ifc_exported -or -not $report.ifc_sanity_passed) {
     throw "IFC não exportado/validado para $($case.name); confira logs e relatório"
   }
+  if ($report.failed_criteria -notcontains 'scale_unconfirmed') {throw "Relatório sem a reprovação de escala: $($case.name)"}
+  if ($report.human_reviewed_count -ne 0) {throw "Peça marcada como conferida pelo programa: $($case.name)"}
   $ifcs=@(Get-ChildItem -LiteralPath $out -Filter '*.ifc' -File)
   if (-not $ifcs.Count) {throw "Arquivo IFC não encontrado: $($case.name)"}
   $header=(Get-Content -LiteralPath $ifcs[0].FullName -TotalCount 6) -join ' '
@@ -48,3 +56,5 @@ foreach($case in $cases) {
 $reportFile=Join-Path $dest 'f0-windows-smoke-summary.json'
 $summary | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $reportFile -Encoding UTF8
 Write-Host "Smoke de DWGs reais concluído: $reportFile"
+# O código 1 da última conversão é o esperado (escala não conferida); quem julga são as verificações acima.
+exit 0

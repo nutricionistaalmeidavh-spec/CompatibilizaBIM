@@ -25,7 +25,7 @@ def test_dxf_adapter_produces_original_canonical_coordinates_and_provenance(tmp_
 def test_dxf_cli_executes_real_pipeline_and_preserves_ifc_diagnostics(tmp_path):
     source=tmp_path/'ARQ-demo.dxf';make_dxf(source)
     destination=tmp_path/'cbim-output'
-    code=main(['--source',str(source),'--discipline','architecture','--output',str(destination)])
+    code=main(['--source',str(source),'--discipline','architecture','--output',str(destination),'--confirm-scale','5:5','--scale-confirmed-by','teste'])
     assert code in (0,1), 'Semantic thresholds can require manual review'
     batch=json.loads((destination/'validation-batch.json').read_text())
     assert batch['reports'][0]['provider']=='ezdxf'

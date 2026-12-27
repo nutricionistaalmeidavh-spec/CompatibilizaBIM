@@ -68,6 +68,8 @@ public sealed class NativeMepBuilder
         var pipe = Pipe.Create(_doc, systemType.Id, pipeType.Id, level.Id, Point(op, "start"), Point(op, "end"));
         var diameter = Double(op.Parameters, "diameter_m");
         if (diameter > 0) pipe.get_Parameter(BuiltInParameter.RBS_PIPE_DIAMETER_PARAM)?.Set(diameter * FeetPerMetre);
+        // O Revit exige um diâmetro; sem bitola no CAD, o valor do tipo é provisório e precisa ficar avisado.
+        else pipe.get_Parameter(BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS)?.Set("CBIM: sem bitola no CAD; diâmetro provisório do tipo de tubo");
         return pipe;
     }
 
@@ -154,6 +156,6 @@ public sealed class NativeMepBuilder
             throw new InvalidOperationException(
                 $"Criação MEP bloqueada: {microsegments} de {pipes.Count} trechos são microsegmentos gráficos do DWG, não tubos confiáveis. Refine a rede para revisão antes de construir.");
     }
-    private static double Double(IReadOnlyDictionary<string, JsonElement> values, string key) => values.TryGetValue(key, out var v) && v.TryGetDouble(out var d) ? d : 0.0;
+    private static double Double(IReadOnlyDictionary<string, JsonElement> values, string key) => values.TryGetValue(key, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetDouble(out var d) ? d : 0.0;
     private static string? String(IReadOnlyDictionary<string, JsonElement> values, string key) => values.TryGetValue(key, out var v) ? v.ToString() : null;
 }

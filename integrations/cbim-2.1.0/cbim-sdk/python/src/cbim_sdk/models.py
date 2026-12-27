@@ -174,7 +174,8 @@ class Pipe(ElementBase):
     id: str = Field(default_factory=lambda: new_id("pipe"))
     type: Literal["pipe"] = "pipe"
     path: list[Point3D] = Field(min_length=2)
-    diameter: float = Field(gt=0)
+    # None = o desenho não informa a bitola. Nenhum programa deve trocar isso por um valor padrão.
+    diameter: float | None = Field(default=None, gt=0)
     system_id: str | None = None
     slope: float | None = None
 

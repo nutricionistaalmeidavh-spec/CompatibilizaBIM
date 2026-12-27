@@ -35,7 +35,7 @@ def test_observed_real_project_layers_separate_pipe_fitting_fire_and_annotations
     assert fitting.fitting_type=='elbow'
     assert round((fitting.nominal_diameter or 0)*1000)==20
     assert fitting.properties['angle_deg']==90.0
-    assert fitting.review_state=='confirmed'
+    assert fitting.review_state=='auto' and fitting.properties['intelligence_action']=='high_confidence'
     assert not any('catalog_manufacturer' in e.properties for e in hyd)
     assert not any(e.properties.get('service')=='fire' for e in project.elements)
 
@@ -53,13 +53,14 @@ def test_real_project_validation_uses_only_eligible_hydraulic_entities_as_denomi
     assert report.unmapped_by_layer.get('H-TC-CX')==1
 
 
-def test_default_diameter_remains_pending_but_block_evidence_can_auto_confirm():
+def test_pipe_without_evidence_has_no_diameter_and_nothing_is_confirmed_by_the_program():
     _,_,project=CADToCBIMPipeline().run(real_style_doc(),include_hydraulic=True,include_fire=False)
     pipes=[e for e in project.elements if isinstance(e,Pipe)]
     fitting=next(e for e in project.elements if isinstance(e,Fitting))
-    assert all(p.properties['diameter_source']=='recognizer_default' and p.review_state=='auto' for p in pipes)
+    assert all(p.diameter is None and p.properties['diameter_source']=='missing' and p.properties['review_reason']=='diameter_missing' for p in pipes)
+    assert all(e.review_state=='auto' for e in project.elements)
     assert fitting.properties['diameter_source']=='block_suffix'
-    assert fitting.review_state=='confirmed'
+    assert fitting.properties['intelligence_action']=='high_confidence'
 
 
 def test_fast_collinear_merge_scales_to_thousands_of_segments():

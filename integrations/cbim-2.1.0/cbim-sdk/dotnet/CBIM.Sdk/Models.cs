@@ -164,7 +164,7 @@ public sealed class Pipe : Element
 {
     public Pipe() => Id = Ids.New("pipe");
     [JsonPropertyName("path")] public List<Point3D> Path { get; init; } = [];
-    [JsonPropertyName("diameter")] public double Diameter { get; init; }
+    [JsonPropertyName("diameter")] public double? Diameter { get; init; }
     [JsonPropertyName("system_id")] public string? SystemId { get; init; }
     [JsonPropertyName("slope")] public double? Slope { get; init; }
 }

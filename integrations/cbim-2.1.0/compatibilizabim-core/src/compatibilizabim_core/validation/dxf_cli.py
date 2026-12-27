@@ -12,9 +12,10 @@ import ezdxf
 from pathlib import Path
 
 from compatibilizabim_core.cad.dxf import DXFImporter
+from compatibilizabim_core.cad.scale import parse_scale_confirmation
 from compatibilizabim_core.dwg.models import DWGImportDiagnostics, DWGImportResult
 from compatibilizabim_core.ifc import IFCBridge, IfcOpenShellUnavailable
-from compatibilizabim_core.validation.cli import EXIT_IFC_WRITER_UNAVAILABLE
+from compatibilizabim_core.validation.cli import EXIT_IFC_WRITER_UNAVAILABLE, confirmed_by_name, add_scale_arguments, batch_exit_code
 from compatibilizabim_core.validation.models import ValidationCase
 from compatibilizabim_core.validation.runner import RealDWGValidationRunner
 
@@ -54,6 +55,7 @@ class NativeDXFAdapter:
             ))
         diagnostic = DWGImportDiagnostics(
             provider='ezdxf', source_path=str(source),
+            unit_name=str(document.metadata.get('unit_name') or 'Unitless'),
             version=str(document.metadata.get('dxf_version') or ''),
             unit_scale_to_m=float(document.metadata.get('scale_to_m', 1)),
             total_entities=sum(raw_types.values()),
@@ -72,11 +74,20 @@ def main(argv=None):
     parser.add_argument('--discipline', choices=['architecture', 'structure', 'hydraulic', 'fire'], required=True)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--unitless-scale-to-m', type=float, default=1)
+    add_scale_arguments(parser, 'UNIDADES:METROS')
     args = parser.parse_args(argv)
     if not args.source.is_file() or args.source.suffix.lower() != '.dxf':
         parser.error('Informe um arquivo DXF local válido')
     if args.unitless_scale_to_m <= 0:
         parser.error('O fator de escala deve ser positivo')
+    if len(args.confirm_scale) > 1:
+        parser.error('Informe uma medida só')
+    confirmation = None
+    if args.confirm_scale:
+        try:
+            confirmation = parse_scale_confirmation(args.confirm_scale[0], confirmed_by_name(args))
+        except ValueError as exc:
+            parser.error(str(exc))
     try:
         IFCBridge.require_available()
     except IfcOpenShellUnavailable as exc:
@@ -85,9 +96,11 @@ def main(argv=None):
     adapter = NativeDXFAdapter(unitless_scale_to_m=args.unitless_scale_to_m)
     case = ValidationCase(
         name=f'{args.discipline}-{args.source.stem}', discipline=args.discipline,
-        source_path=str(args.source), evidence_kind='real_project', resolve_xrefs=False
+        source_path=str(args.source), evidence_kind='real_project', resolve_xrefs=False,
+        scale_confirmation=confirmation,
     )
-    batch = RealDWGValidationRunner(adapter, output_dir=args.output).run_batch([case], federate=False)
+    batch = RealDWGValidationRunner(
+        adapter, output_dir=args.output, allow_unconfirmed_scale=args.allow_unconfirmed_scale).run_batch([case], federate=False)
     # A single DXF cannot provide the four-discipline production evidence
     # of the native DWG pilot gate, but lack of ACadSharp is not an error here.
     batch.blockers = [
@@ -98,7 +111,7 @@ def main(argv=None):
         batch.model_dump_json(indent=2, ensure_ascii=True), encoding='utf-8'
     )
     print(batch.model_dump_json(indent=2, ensure_ascii=True), flush=True)
-    return 0 if batch.all_passed else 1
+    return batch_exit_code(batch)
 
 
 if __name__ == '__main__':

@@ -41,6 +41,8 @@ _QUANTITY_FIELDS = {
     'volume': ('IfcQuantityVolume', 'VolumeValue'), 'count': ('IfcQuantityCount', 'CountValue'),
 }
 _MIN_SIZE = 1e-6
+# Espessura só de desenho para tubo e conexão sem bitola lida: aparecem finos, sem medida gravada.
+PLACEHOLDER_DIAMETER_M = .01
 _IFC_LABEL_MAX = 255
 
 
@@ -129,6 +131,12 @@ def _fitting_directions(fitting: Fitting, pipes_by_id: dict[str, Pipe]) -> list[
     return found or [(1., 0., 0.), (-1., 0., 0.)]
 
 
+def _diameter_properties(diameter: float | None) -> dict[str, Any]:
+    if diameter is None:
+        return {'NominalDiameterStatus': 'Sem bitola', 'GeometryDiameterIsPlaceholder': True}
+    return {'NominalDiameter': diameter}
+
+
 def _properties(e) -> dict[str, Any]:
     props = {'CBIMId': e.id, 'CBIMType': e.type, 'Confidence': float(e.confidence), **e.properties}
     if isinstance(e, Wall):
@@ -136,9 +144,9 @@ def _properties(e) -> dict[str, Any]:
     elif isinstance(e, Slab):
         props |= {'Thickness': e.thickness}
     elif isinstance(e, Pipe):
-        props |= {'NominalDiameter': e.diameter, 'SystemId': e.system_id or '', 'Slope': e.slope}
+        props |= {'SystemId': e.system_id or '', 'Slope': e.slope, **_diameter_properties(e.diameter)}
     elif isinstance(e, Fitting):
-        props |= {'FittingType': e.fitting_type, 'NominalDiameter': e.nominal_diameter or 0., 'SystemId': e.system_id or ''}
+        props |= {'FittingType': e.fitting_type, 'SystemId': e.system_id or '', **_diameter_properties(e.nominal_diameter)}
     elif isinstance(e, Stair):
         props |= {'RiserCount': e.riser_count, 'TreadDepth': e.tread_depth, 'Width': e.width, 'Height': e.height}
     elif isinstance(e, SanitaryTerminal):
@@ -321,17 +329,19 @@ class _ModelWriter:
 
     def _add_pipe(self, e: Pipe):
         path = [_xyz(p) for p in e.path]
-        area = math.pi * (e.diameter / 2) ** 2
+        # Sem bitola, o tubo aparece como um fio e não leva medida de seção nem volume.
+        area = math.pi * (e.diameter / 2) ** 2 if e.diameter else 0.
         for index, (a, b) in enumerate(zip(path, path[1:]), 1):
             direction = _direction(a, b)
             if direction is None:
                 continue
             length = math.dist(a, b)
             self._add_product(
-                e, f'{e.id}:{index}', f'{e.name or e.id}:{index}', a, [self._cylinder(direction, length, e.diameter)],
+                e, f'{e.id}:{index}', f'{e.name or e.id}:{index}', a, [self._cylinder(direction, length, e.diameter or PLACEHOLDER_DIAMETER_M)],
                 props={'SegmentIndex': index, 'SegmentLength': length}, PredefinedType='RIGIDSEGMENT',
-                quantities={'Length': ('length', length), 'OuterDiameter': ('length', e.diameter),
-                            'CrossSectionArea': ('area', area), 'NetVolume': ('volume', area * length)})
+                quantities={'Length': ('length', length)} | ({
+                    'OuterDiameter': ('length', e.diameter), 'CrossSectionArea': ('area', area),
+                    'NetVolume': ('volume', area * length)} if e.diameter else {}))
 
     def _add_element(self, e):
         name = e.name or e.id
@@ -376,12 +386,13 @@ class _ModelWriter:
                 PredefinedType='DOOR' if isinstance(e, Door) else 'WINDOW',
                 **{'OperationType' if isinstance(e, Door) else 'PartitioningType': 'NOTDEFINED'})
         elif isinstance(e, Fitting):
-            diameter = e.nominal_diameter or .05
+            diameter = e.nominal_diameter or PLACEHOLDER_DIAMETER_M
             arm = max(.03, diameter * 1.5)
             self._add_product(
                 e, e.id, name, _xyz(e.position),
                 [self._cylinder(direction, arm, diameter) for direction in _fitting_directions(e, self.pipes_by_id)],
-                quantities={'OuterDiameter': ('length', diameter), 'Count': ('count', 1)}, PredefinedType='NOTDEFINED')
+                quantities=({'OuterDiameter': ('length', diameter)} if e.nominal_diameter else {}) | {'Count': ('count', 1)},
+                PredefinedType='NOTDEFINED')
         elif isinstance(e, (SanitaryTerminal, Furniture)):
             attributes = (
                 {'PredefinedType': _TERMINAL_TYPES.get(e.terminal_type, 'NOTDEFINED')} if isinstance(e, SanitaryTerminal)

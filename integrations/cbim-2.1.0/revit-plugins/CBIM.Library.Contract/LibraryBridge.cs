@@ -68,5 +68,5 @@ public static class LibraryBridge
     private static int? IntValue(IReadOnlyDictionary<string, JsonElement> values, string key) =>
         values.TryGetValue(key, out var v) && v.TryGetInt32(out var n) ? n : null;
     private static double? DoubleValue(IReadOnlyDictionary<string, JsonElement> values, string key) =>
-        values.TryGetValue(key, out var v) && v.TryGetDouble(out var n) ? n : null;
+        values.TryGetValue(key, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetDouble(out var n) ? n : null;
 }

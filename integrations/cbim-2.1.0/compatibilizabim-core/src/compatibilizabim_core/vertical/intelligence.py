@@ -70,7 +70,7 @@ def _element_signature(e, z0: float, tol: float):
     elif isinstance(e, Space):
         base += [_points_signature(e.boundary,z0,tol),_r(e.height,tol)]
     elif isinstance(e, Pipe):
-        base += [_points_signature(e.path,z0,tol),_r(e.diameter,tol),e.system_id]
+        base += [_points_signature(e.path,z0,tol),None if e.diameter is None else _r(e.diameter,tol),e.system_id]
     elif isinstance(e, Fitting):
         p=e.position;base += [(_r(p.x,tol),_r(p.y,tol),_r(p.z-z0,tol)),e.fitting_type,e.nominal_diameter,e.system_id]
     elif isinstance(e, Equipment):
@@ -144,7 +144,7 @@ class VerticalBuildingIntelligence:
             # dimensions/system prevent unrelated objects at the same XY from stacking.
             dim=None
             if isinstance(e,Column):dim=(round(e.width,3),round(e.depth,3))
-            elif isinstance(e,Pipe):dim=(round(e.diameter,4),e.system_id)
+            elif isinstance(e,Pipe):dim=(e.diameter and round(e.diameter,4),e.system_id)
             elif isinstance(e,Wall):dim=(round(e.thickness,3),round(e.length,2))
             elif isinstance(e,Space):dim=(e.name or "",)
             else:dim=(e.type,)

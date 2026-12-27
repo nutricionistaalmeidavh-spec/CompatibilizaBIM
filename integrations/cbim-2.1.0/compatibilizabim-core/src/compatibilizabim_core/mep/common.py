@@ -10,7 +10,11 @@ def tagged(text: str, *tokens: str) -> bool:
     up=text.upper(); return any(t.upper() in up for t in tokens)
 
 
-def diameter_m_with_source(entity: CadEntity, default_mm: float) -> tuple[float,str]:
+MISSING_DIAMETER='missing'
+
+
+def diameter_m_with_source(entity: CadEntity, default_mm: float | None = None) -> tuple[float | None,str]:
+    """Bitola da peça e de onde ela veio. Sem evidência no desenho, fica sem bitola."""
     values=[entity.layer]+[str(v) for k,v in entity.metadata.items() if 'diam' in k.lower() or 'dn' in k.lower()]
     if isinstance(entity,CadInsert): values.append(entity.block_name)
     for value in values:
@@ -27,10 +31,11 @@ def diameter_m_with_source(entity: CadEntity, default_mm: float) -> tuple[float,
     val=entity.metadata.get('default_diameter_mm') or entity.metadata.get('default_diameter')
     if isinstance(val,(int,float)) and val>0:
         return (float(val)/1000.0 if float(val)>2 else float(val)),'profile_default'
-    return default_mm/1000.0,'recognizer_default'
+    if default_mm: return default_mm/1000.0,'recognizer_default'
+    return None,MISSING_DIAMETER
 
 
-def diameter_m(entity: CadEntity, default_mm: float) -> float:
+def diameter_m(entity: CadEntity, default_mm: float | None = None) -> float | None:
     return diameter_m_with_source(entity,default_mm)[0]
 
 

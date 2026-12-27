@@ -3,12 +3,13 @@ from dataclasses import dataclass
 from cbim_sdk import CBIMProject
 from cbim_sdk.models import Equipment,Fitting,Pipe,Point3D,SourceRef,System
 from ..cad.model import CadDocument,CadInsert,CadLine,CadPolyline
-from .common import diameter_m_with_source,fitting_type_from_label
+from .common import MISSING_DIAMETER,diameter_m_with_source,fitting_type_from_label
 from .evidence import MepEvidenceEngine
 
 @dataclass(frozen=True)
 class FireConfig:
-    default_diameter_mm: float=50.0
+    # Só vale quando quem chama escolhe; o normal é o tubo ficar sem bitola.
+    default_diameter_mm: float|None=None
     strict_evidence: bool=True
 
 class FireRecognizer:
@@ -67,6 +68,7 @@ class FireRecognizer:
             if ev.network_seeded: common['network_seeded']=True
             if ev.connected_component_count: common['connected_mep_components']=ev.connected_component_count
             if diameter_source=='recognizer_default': common.update({'requires_review':True,'review_reason':'diameter_default'})
+            elif diameter_source==MISSING_DIAMETER and semantic.target=='pipe': common.update({'requires_review':True,'review_reason':'diameter_missing'})
             if ev.score < .86: common.setdefault('requires_review',True); common.setdefault('review_reason','evidence_below_auto_confirm')
             if semantic.target=='pipe' and isinstance(entity,CadLine):
                 p.elements.append(Pipe(path=[Point3D(x=entity.start.x,y=entity.start.y,z=entity.start.z),Point3D(x=entity.end.x,y=entity.end.y,z=entity.end.z)],diameter=diameter,system_id=sid,confidence=max(.70,min(.995,ev.score)),source_refs=src,properties=common))

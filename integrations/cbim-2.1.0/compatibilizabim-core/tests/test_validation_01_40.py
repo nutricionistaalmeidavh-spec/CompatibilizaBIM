@@ -2,6 +2,7 @@ from pathlib import Path
 from cbim_sdk import CBIMProject
 from cbim_sdk.models import Point3D,Wall,Pipe,System,SourceRef
 from compatibilizabim_core.cad.model import CadDocument,CadLine,CadPoint,CadPolyline,CadInsert,CadBlock
+from compatibilizabim_core.cad.scale import ScaleConfirmation
 from compatibilizabim_core.dwg.models import DWGImportDiagnostics,DWGImportResult
 from compatibilizabim_core.validation import ValidationCase,ValidationThresholds,ProjectValidationEngine,FederationEngine,RealDWGValidationRunner
 
@@ -11,7 +12,7 @@ def diag(path,total=10):
 
 def test_architecture_validation_metrics_pass():
     p=CBIMProject(name='A',elements=[Wall(start=Point3D(x=0,y=0),end=Point3D(x=5,y=0),thickness=.14,height=2.8,confidence=.95,source_refs=[SourceRef(source_id='dwg:a',entity_id=f'e{i}') for i in range(6)])])
-    case=ValidationCase(name='arch',discipline='architecture',source_path='a.dwg',thresholds=ValidationThresholds(min_recognition_rate=.5,require_ifc_export=False))
+    case=ValidationCase(name='arch',discipline='architecture',source_path='a.dwg',thresholds=ValidationThresholds(min_recognition_rate=.5,require_ifc_export=False,require_scale_confirmation=False))
     r=ProjectValidationEngine().validate(case,diag('a.dwg'),p,canonical_entity_count=10)
     assert r.passed and r.recognition_rate==.6 and r.relevant_element_counts['wall']==1
 
@@ -52,7 +53,7 @@ def test_batch_validates_four_disciplines_and_federates(tmp_path):
     cases=[]
     for d in ['architecture','structure','hydraulic','fire']:
         f=tmp_path/f'{d}-sample.dwg';f.write_bytes(b'AC1032fixture')
-        cases.append(ValidationCase(name=d,discipline=d,source_path=str(f),evidence_kind='fixture',thresholds=ValidationThresholds(min_recognition_rate=0,require_ifc_export=True)))
+        cases.append(ValidationCase(name=d,discipline=d,source_path=str(f),evidence_kind='fixture',thresholds=ValidationThresholds(min_recognition_rate=0,require_ifc_export=True),scale_confirmation=ScaleConfirmation(drawing_units=5,real_m=5,confirmed_by='teste')))
     batch=RealDWGValidationRunner(FakeNativeImporter(),output_dir=tmp_path/'out').run_batch(cases)
     assert len(batch.reports)==4
     assert batch.federation and batch.federation.total_elements>0

@@ -175,7 +175,8 @@ def test_dxf_conversion_writes_the_ifc_with_ifcopenshell(tmp_path):
     drawing.modelspace().add_line((0, 0), (3, 0), dxfattribs={'layer': 'H-AF-TB'})
     source = tmp_path / 'rede.dxf'
     drawing.saveas(source)
-    dxf_cli.main(['--source', str(source), '--discipline', 'hydraulic', '--output', str(tmp_path / 'out')])
+    dxf_cli.main(['--source', str(source), '--discipline', 'hydraulic', '--output', str(tmp_path / 'out'),
+                  '--confirm-scale', '3:3', '--scale-confirmed-by', 'teste'])
     ifc = tmp_path / 'out' / 'hydraulic-rede.ifc'
     assert ifcopenshell.open(str(ifc)).header.file_name.preprocessor_version.startswith('IfcOpenShell')
     assert json.loads((tmp_path / 'out' / 'validation-batch.json').read_text())['reports'][0]['ifc_exported']

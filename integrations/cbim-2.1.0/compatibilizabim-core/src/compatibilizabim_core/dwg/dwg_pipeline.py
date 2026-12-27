@@ -6,6 +6,7 @@ from .native_xref import DWGNativeXrefResolver
 from ..pipeline import CADToCBIMPipeline
 from ..ifc import IFCBridge
 from ..runtime_metrics import rss_mb
+from ..cad.scale import ScaleAssessment,ScaleConfirmation,ScaleNotConfirmed,assess_scale,confirm_scale
 
 class DWGPipelineResult(BaseModel):
     model_config=ConfigDict(arbitrary_types_allowed=True)
@@ -17,6 +18,7 @@ class DWGPipelineResult(BaseModel):
     ifc_path:str|None=None
     ifc_sanity:dict|None=None
     timings:dict[str,float]={}
+    scale:ScaleAssessment|None=None
 
 class DWGToCBIMPipeline:
     def __init__(self, importer, *, cad_pipeline=None, ifc_bridge=None):
@@ -26,13 +28,19 @@ class DWGToCBIMPipeline:
         mem=rss_mb()
         if mem is not None:detail.setdefault('rss_mb',mem)
         if progress: progress(stage,status,elapsed,detail)
-    def run(self,source:str|Path,*,resolve_xrefs:bool=True,export_ifc:str|Path|None=None,progress=None,**kwargs):
+    def run(self,source:str|Path,*,resolve_xrefs:bool=True,export_ifc:str|Path|None=None,progress=None,scale_confirmation:ScaleConfirmation|None=None,require_scale_confirmation:bool=False,**kwargs):
         source=Path(source); timings={}
         if export_ifc is not None:self.ifc_bridge.require_available()
         t=perf_counter();self._emit(progress,'dwg_import','start');base=self.importer.read_result(source);timings['dwg_import']=perf_counter()-t;self._emit(progress,'dwg_import','done',timings['dwg_import'],entities=len(base.document.entities),coverage=getattr(base.diagnostics,'coverage',None))
+        unit_name=getattr(base.diagnostics,'unit_name',None)
+        scale=assess_scale(base.document,unit_name=unit_name,unit_scale=getattr(base.diagnostics,'unit_scale_to_m',None))
+        # Pare aqui: reconhecer com a escala errada cria bitola, conexão e quantidade falsas.
+        if require_scale_confirmation and scale_confirmation is None: raise ScaleNotConfirmed(scale)
         missing=[];document=base.document
         if resolve_xrefs and base.xrefs:
             t=perf_counter();self._emit(progress,'xref','start');document,missing,_=DWGNativeXrefResolver(self.importer).compose(source);timings['xref']=perf_counter()-t;self._emit(progress,'xref','done',timings['xref'],missing=len(missing))
+        if scale_confirmation is not None: document,scale=confirm_scale(document,scale,scale_confirmation)
+        else: document=document.model_copy(update={'metadata':{**document.metadata,'scale_status':scale.status}})
         stage_times={}
         def cad_progress(stage,status,elapsed,detail):
             if status=='done' and elapsed is not None: stage_times[stage]=elapsed
@@ -47,4 +55,4 @@ class DWGToCBIMPipeline:
             except Exception as exc:
                 sanity={**(sanity or {}),'ifcopenshell_validation_error':str(exc)}
             timings['ifc_export']=perf_counter()-t;self._emit(progress,'ifc_export','done',timings['ifc_export'],entity_count=(sanity or {}).get('entity_count',0),ifcopenshell_valid=(sanity or {}).get('ifcopenshell_valid'))
-        return DWGPipelineResult(diagnostics=base.diagnostics,xref_missing=missing,canonical_document=cad,topology=topo,project=project,ifc_path=ifc_path,ifc_sanity=sanity,timings=timings)
+        return DWGPipelineResult(diagnostics=base.diagnostics,xref_missing=missing,canonical_document=cad,topology=topo,project=project,ifc_path=ifc_path,ifc_sanity=sanity,timings=timings,scale=scale)

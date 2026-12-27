@@ -1,10 +1,18 @@
 from __future__ import annotations
 import json, os, shutil, subprocess
 from pathlib import Path
+from ..cad.text import decode_cad_text
 from .models import BridgePayload,DWGImportResult
 
 class ACadSharpBridgeUnavailable(RuntimeError): pass
 class ACadSharpBridgeError(RuntimeError): pass
+
+def _decode_texts(entities:list[dict])->None:
+    # A ponte entrega o texto cru do DWG ("%%C100"); o original fica guardado para conferência.
+    for entity in entities:
+        if entity.get('kind')!='text': continue
+        raw=entity['text'];clean=decode_cad_text(raw)
+        if clean!=raw: entity['text']=clean;entity['metadata']={**entity.get('metadata',{}),'raw_text':raw}
 
 class ACadSharpProvider:
     """Open-source native DWG provider backed by the MIT-licensed ACadSharp bridge.
@@ -43,7 +51,12 @@ class ACadSharpProvider:
                 raise ACadSharpBridgeError(f"ACadSharp bridge failed ({proc.returncode}): {(proc.stderr or proc.stdout).strip()}")
             try: payload=BridgePayload.model_validate_json(target.read_text(encoding='utf-8'))
             except Exception as exc: raise ACadSharpBridgeError(f'invalid ACadSharp bridge payload: {exc}') from exc
+        return self.result_from_payload(payload,source)
+    @staticmethod
+    def result_from_payload(payload:BridgePayload,source:str|Path)->DWGImportResult:
         data=payload.document.model_dump(); data['source_format']='dwg'; data['source_path']=str(source)
+        _decode_texts(data['entities'])
+        for block in data['blocks'].values(): _decode_texts(block['entities'])
         data['metadata']={**data.get('metadata',{}),'dwg_provider':'acadsharp','native_dwg':True,'converted_via_dxf':False}
         doc=payload.document.model_validate(data)
         diag=payload.diagnostics.model_copy(update={'provider':'acadsharp','source_path':str(source)})

@@ -1,7 +1,10 @@
 from __future__ import annotations
+import math
 from collections import Counter
 from statistics import fmean
 from cbim_sdk import CBIMProject
+from cbim_sdk.models import Pipe
+from ..cad.scale import ScaleAssessment
 from ..connectivity import MEPConnectivityEngine
 from ..dwg.models import DWGImportDiagnostics
 from ..mep.semantics import classify_layer_role,classify_mep_entity,is_annotation_entity
@@ -27,11 +30,11 @@ def _relevant_element(e, discipline:Discipline, project:CBIMProject)->bool:
 
 class ProjectValidationEngine:
     def __init__(self): self.networks=MEPConnectivityEngine()
-    def validate(self,case:ValidationCase,diagnostics:DWGImportDiagnostics,project:CBIMProject,*,canonical_entity_count:int,canonical_document=None,xref_missing:list[str]|None=None,ifc_exported:bool=False,ifc_sanity:dict|None=None)->DisciplineValidationReport:
+    def validate(self,case:ValidationCase,diagnostics:DWGImportDiagnostics,project:CBIMProject,*,canonical_entity_count:int,canonical_document=None,xref_missing:list[str]|None=None,ifc_exported:bool=False,ifc_sanity:dict|None=None,scale:ScaleAssessment|None=None)->DisciplineValidationReport:
         rel=[e for e in project.elements if _relevant_element(e,case.discipline,project)]
         all_counts=Counter(e.type for e in project.elements); rel_counts=Counter(e.type for e in rel)
         refs={r.entity_id for e in rel for r in e.source_refs}
-        eligible_ids=None; unclassified_by_layer=Counter(); unmapped_by_layer=Counter(); context_by_layer=Counter(); layer_role_counts=Counter(); ignored=0; unknown_nonannotation_count=0; evidence_auto_create_count=0; evidence_candidate_count=0; evidence_rejected_count=0
+        eligible_ids=None; unclassified_by_layer=Counter(); unmapped_by_layer=Counter(); context_by_layer=Counter(); layer_role_counts=Counter(); ignored=0; unknown_nonannotation_count=0; evidence_auto_create_count=0; evidence_candidate_count=0; evidence_rejected_count=0; candidate_by_layer=Counter(); rejected_by_layer=Counter()
         if canonical_document is not None and case.discipline in {'hydraulic','fire'}:
             evidence=MepEvidenceEngine().assess(canonical_document,case.discipline)
             evidence_auto_create_count=sum(1 for ev in evidence.values() if ev.decision=='auto_create')
@@ -43,6 +46,11 @@ class ProjectValidationEngine:
                 ev=evidence.get(entity.id)
                 if ev and ev.create:
                     eligible.append(entity)
+                elif ev and ev.decision=='candidate':
+                    # O programa viu uma peça possível e não criou: conta contra a taxa e aparece na tela.
+                    eligible.append(entity); candidate_by_layer[entity.layer]+=1
+                elif ev:
+                    rejected_by_layer[entity.layer]+=1
                 elif role in {'architecture','context'}:
                     context_by_layer[entity.layer]+=1
                 elif role=='unknown' and not is_annotation_entity(entity):
@@ -78,6 +86,13 @@ class ProjectValidationEngine:
         if t.require_ifc_export and not (ifc_exported and sanity): failed.append('ifc_export')
         if t.require_network_for_mep and case.discipline in {'hydraulic','fire'} and rel_counts.get('pipe',0)>0 and not networks: failed.append('mep_connectivity')
         if diagnostics.errors: failed.append('import_errors')
+        if t.require_scale_confirmation and (scale is None or scale.status!='confirmed'): failed.append('scale_unconfirmed')
+        reviewed=len(rel)-pending; pipe_length=missing_length=0.; missing_by_layer=Counter()
+        for e in rel:
+            if not isinstance(e,Pipe): continue
+            length=sum(math.dist((a.x,a.y,a.z),(b.x,b.y,b.z)) for a,b in zip(e.path,e.path[1:])); pipe_length+=length
+            if e.diameter is None:
+                missing_length+=length; missing_by_layer[e.source_refs[0].layer or '' if e.source_refs else '']+=1
         catalog_advisory_count=sum(1 for e in rel if int(e.properties.get('catalog_candidate_count',0) or 0)>0)
         catalog_assigned_count=sum(1 for e in rel if bool(e.properties.get('catalog_manufacturer')))
         z_direct=int(project.metadata.get('z_reconstruction_direct_resolved_count',0) or 0)
@@ -101,6 +116,8 @@ class ProjectValidationEngine:
         network_reducer_count=int(project.metadata.get('network_reconstruction_reducer_count',0) or 0)
         network_coupling_candidate_count=int(project.metadata.get('network_reconstruction_coupling_candidate_count',0) or 0)
         warnings=list(diagnostics.warnings)
+        if missing_by_layer: warnings.append(f'{sum(missing_by_layer.values())} trecho(s) de tubo sem bitola escrita no desenho ({missing_length:.1f} m)')
+        if candidate_by_layer: warnings.append(f'{sum(candidate_by_layer.values())} peça(s) possível(is) não virou(aram) elemento por falta de evidência')
         if xref_missing: warnings.append(f'{len(xref_missing)} XREF(s) missing')
         if unknown_nonannotation_count: warnings.append(f'{unknown_nonannotation_count} unknown non-annotation canonical entities remain outside known {case.discipline} semantics')
-        return DisciplineValidationReport(case_name=case.name,discipline=case.discipline,source_path=case.source_path,evidence_kind=case.evidence_kind,provider=diagnostics.provider,dwg_version=diagnostics.version,import_coverage=import_cov,unsupported_rate=unsupported_rate,converted_entities=diagnostics.converted_entities,unsupported_entities=diagnostics.unsupported_entities,canonical_entities=canonical_entity_count,recognized_source_entities=recognized_count,eligible_source_entities=eligible_count,ignored_source_entities=ignored,unclassified_eligible_count=sum(unclassified_by_layer.values()),unclassified_by_layer=dict(unclassified_by_layer.most_common()),unmapped_by_layer=dict(unmapped_by_layer.most_common()),layer_role_counts=dict(layer_role_counts),context_by_layer=dict(context_by_layer.most_common()),unknown_nonannotation_count=unknown_nonannotation_count,catalog_advisory_count=catalog_advisory_count,catalog_assigned_count=catalog_assigned_count,evidence_auto_create_count=evidence_auto_create_count,evidence_candidate_count=evidence_candidate_count,evidence_rejected_count=evidence_rejected_count,z_direct_resolved_count=z_direct,z_propagated_count=z_propagated,z_vertical_resolved_count=z_vertical,z_unresolved_count=z_unresolved,z_conflicting_count=z_conflicting,z_nonzero_element_count=z_nonzero,architecture_stair_count=architecture_stair_count,architecture_slab_count=architecture_slab_count,architecture_wall_count=architecture_wall_count,network_segmented_path_count=network_segmented_path_count,network_elbow_count=network_elbow_count,network_tee_count=network_tee_count,network_cross_count=network_cross_count,network_reducer_count=network_reducer_count,network_coupling_candidate_count=network_coupling_candidate_count,recognition_rate=min(recognition_rate,1.0),project_elements=len(project.elements),relevant_elements=len(rel),element_counts=dict(sorted(all_counts.items())),relevant_element_counts=dict(sorted(rel_counts.items())),expected_element_counts=case.expected_element_counts,expected_count_coverage=expected_cov,mean_confidence=mean_conf,low_confidence_count=low,review_pending_count=pending,network_count=len(networks),xref_missing=xref_missing or [],ifc_exported=ifc_exported,ifc_sanity_passed=sanity,ifcopenshell_valid=(ifc_sanity or {}).get('ifcopenshell_valid'),ifcopenshell_issues=(ifc_sanity or {}).get('ifcopenshell_issues',0),warnings=warnings,errors=diagnostics.errors,passed=not failed,failed_criteria=failed)
+        return DisciplineValidationReport(case_name=case.name,discipline=case.discipline,source_path=case.source_path,evidence_kind=case.evidence_kind,provider=diagnostics.provider,dwg_version=diagnostics.version,import_coverage=import_cov,unsupported_rate=unsupported_rate,converted_entities=diagnostics.converted_entities,unsupported_entities=diagnostics.unsupported_entities,canonical_entities=canonical_entity_count,recognized_source_entities=recognized_count,eligible_source_entities=eligible_count,ignored_source_entities=ignored,unclassified_eligible_count=sum(unclassified_by_layer.values()),unclassified_by_layer=dict(unclassified_by_layer.most_common()),unmapped_by_layer=dict(unmapped_by_layer.most_common()),layer_role_counts=dict(layer_role_counts),context_by_layer=dict(context_by_layer.most_common()),unknown_nonannotation_count=unknown_nonannotation_count,catalog_advisory_count=catalog_advisory_count,catalog_assigned_count=catalog_assigned_count,evidence_auto_create_count=evidence_auto_create_count,evidence_candidate_count=evidence_candidate_count,evidence_rejected_count=evidence_rejected_count,z_direct_resolved_count=z_direct,z_propagated_count=z_propagated,z_vertical_resolved_count=z_vertical,z_unresolved_count=z_unresolved,z_conflicting_count=z_conflicting,z_nonzero_element_count=z_nonzero,architecture_stair_count=architecture_stair_count,architecture_slab_count=architecture_slab_count,architecture_wall_count=architecture_wall_count,network_segmented_path_count=network_segmented_path_count,network_elbow_count=network_elbow_count,network_tee_count=network_tee_count,network_cross_count=network_cross_count,network_reducer_count=network_reducer_count,network_coupling_candidate_count=network_coupling_candidate_count,recognition_rate=min(recognition_rate,1.0),project_elements=len(project.elements),relevant_elements=len(rel),element_counts=dict(sorted(all_counts.items())),relevant_element_counts=dict(sorted(rel_counts.items())),expected_element_counts=case.expected_element_counts,expected_count_coverage=expected_cov,mean_confidence=mean_conf,low_confidence_count=low,review_pending_count=pending,human_reviewed_count=reviewed,human_reviewed_rate=(reviewed/len(rel) if rel else 0.0),candidate_by_layer=dict(candidate_by_layer.most_common()),rejected_by_layer=dict(rejected_by_layer.most_common()),pipe_length_m=round(pipe_length,3),pipe_length_without_diameter_m=round(missing_length,3),pipes_without_diameter_by_layer=dict(missing_by_layer.most_common()),scale=scale,network_count=len(networks),xref_missing=xref_missing or [],ifc_exported=ifc_exported,ifc_sanity_passed=sanity,ifcopenshell_valid=(ifc_sanity or {}).get('ifcopenshell_valid'),ifcopenshell_issues=(ifc_sanity or {}).get('ifcopenshell_issues',0),warnings=warnings,errors=diagnostics.errors,passed=not failed,failed_criteria=failed)

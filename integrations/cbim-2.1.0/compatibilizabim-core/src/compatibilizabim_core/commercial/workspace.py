@@ -11,6 +11,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 from cbim_sdk import CBIMProject
+from compatibilizabim_core.intelligence.review import demote_machine_confirmations
 from compatibilizabim_core.product.models import ImportPlan, ProjectConfiguration
 from compatibilizabim_core.product.canonical import CanonicalProjectState, build_canonical_project_state
 
@@ -122,7 +123,8 @@ class WorkspaceStore:
         return path
 
     def load_project(self) -> CBIMProject:
-        return CBIMProject.model_validate_json(self.project_path().read_text(encoding='utf-8'))
+        project = CBIMProject.model_validate_json(self.project_path().read_text(encoding='utf-8'))
+        return demote_machine_confirmations(project)[0]
 
     def canonical_state(self) -> CanonicalProjectState:
         manifest = self.manifest()

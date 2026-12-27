@@ -25,7 +25,7 @@ class QuantityCalculator:
             elif isinstance(e,Beam): row.length_m=math.dist((e.start.x,e.start.y,e.start.z),(e.end.x,e.end.y,e.end.z));row.volume_m3=row.length_m*e.width*e.height
             elif isinstance(e,Slab): row.area_m2=_poly_area(e.boundary);row.volume_m3=row.area_m2*e.thickness
             elif isinstance(e,Space): row.area_m2=_poly_area(e.boundary);row.volume_m3=row.area_m2*e.height
-            elif isinstance(e,Pipe): row.length_m=sum(math.dist((a.x,a.y,a.z),(b.x,b.y,b.z)) for a,b in zip(e.path,e.path[1:]));row.volume_m3=math.pi*(e.diameter/2)**2*row.length_m
+            elif isinstance(e,Pipe): row.length_m=sum(math.dist((a.x,a.y,a.z),(b.x,b.y,b.z)) for a,b in zip(e.path,e.path[1:]));row.volume_m3=math.pi*(e.diameter/2)**2*row.length_m if e.diameter else 0
             elif isinstance(e,(Door,Window)): row.area_m2=e.width*e.height
             elif isinstance(e,Stair): row.area_m2=_poly_area(e.boundary);row.volume_m3=row.area_m2*e.height
             elif isinstance(e,SanitaryTerminal): row.area_m2=e.width*e.depth;row.volume_m3=row.area_m2*e.height
